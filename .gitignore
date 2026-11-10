@@ -17,3 +17,6 @@
 
 # FetchContent 依赖源码缓存（首次配置自动下载）
 /.deps/
+
+#vscode
+.vscode/
