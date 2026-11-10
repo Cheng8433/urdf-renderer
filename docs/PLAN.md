@@ -13,6 +13,7 @@
 | 版本 | 日期 | 变更 |
 |------|------|------|
 | v0.1 | 2026-11-02 | 立项：范围、架构、数据模型、里程碑、风险 |
+| v0.2 | 2026-11-10 | 同步实现：core 拆分为 model/parser/validate/diagnostic/kinematics，补齐 mimic、robot 级 material、路径解析与结构化诊断；更正 ADR-003 与依赖管理描述 |
 
 ---
 
@@ -125,15 +126,15 @@
 | 编号 | 决策 | 理由 | 状态 |
 |------|------|------|------|
 | ADR-001 | 主技术栈 C++20 + OpenGL 3.3 Core + GLFW + GLAD + GLM + Dear ImGui | 贴合任务书第 4 条；核心算法与管线可控；性能满足 NFR-01 | **待 M1 门禁确认** |
-| ADR-002 | 数学用 GLM，但自研 Pose/Transform 组合、法线矩阵、相机、着色器 | 不重复实现矩阵乘法，同时保留"位姿矩阵与变换"的设计内容 | 已定 |
-| ADR-003 | XML 解析用 tinyxml2 | 单文件、API 简单，XML 语法错误自带行号；但 tinyxml2 不保存每个节点的行号，元素级告警用元素路径定位（可接受，必要时再换 Expat） | 已定 |
-| ADR-004 | STL 自研加载；OBJ 用 tinyobjloader；DAE 用 Assimp（若 vcpkg 顺利） | 减少重依赖；Assimp 仅在 DAE 需要时启用 | 待 M1 spike |
+| ADR-002 | 数学用 GLM，但自研 Origin/Transform 组合、法线矩阵、相机、着色器 | 不重复实现矩阵乘法，同时保留"位姿矩阵与变换"的设计内容 | 已定 |
+| ADR-003 | XML 解析用 tinyxml2 11 | 单文件、API 简单；XML 语法错误自带行列号，元素节点也记录 `GetLineNum()`（无需 `TINYXML2_DEBUG`），诊断可同时给出元素路径与行号 | 已定 |
+| ADR-004 | STL 自研加载；OBJ 用 tinyobjloader；DAE 用 Assimp（若依赖引入顺利） | 减少重依赖；Assimp 仅在 DAE 需要时启用 | 待 M1 spike |
 | ADR-005 | UI 用 Dear ImGui + 原生文件对话框 | 集成成本远低于 Qt；毕设不需要复杂界面 | 已定 |
 | ADR-006 | 测试用 GoogleTest（gtest + gtest_main）+ 自研截图脚本 | 生态与资料最广、`gtest_discover_tests` 与 ctest 集成成熟；截图脚本复用 `--screenshot` | 已定（2026-11-05 由 Catch2 改定） |
 
 ### 4.3 依赖与体积
 
-依赖通过 vcpkg manifest 管理并锁定版本；**vcpkg 与 build 目录放 E: 盘**（系统盘剩余空间紧张）。预估：GLFW/GLM/ImGui/tinyxml2/tinyobjloader/stb/GoogleTest < 100 MB；Assimp 构建产物 ≈ 300–500 MB。M1 结束时把实际体积写回本节。
+依赖通过 CMake FetchContent 按固定 tag 拉取，统一缓存在仓库根 `.deps/`（已被忽略，mingw/msvc 预设共用）；GLM、tinyxml2、spdlog、GoogleTest 均走此机制。**依赖缓存与 build 目录放 E: 盘**（系统盘剩余空间紧张）。预估：GLFW/GLM/ImGui/tinyxml2/tinyobjloader/stb/GoogleTest < 100 MB；Assimp 构建产物 ≈ 300–500 MB。M1 结束时把实际体积写回本节。
 
 ---
 
@@ -162,10 +163,11 @@
 
 | 模块 | 职责 | 关键类型 | 任务书条目 |
 |------|------|----------|-----------|
-| `core/model` | 领域数据结构 | `Robot`、`Link`、`Joint`、`Visual`、`Geometry` | 2、3 |
-| `core/parser` | XML → 模型 + 诊断；`package://` 解析 | `Parser`、`ParseResult`、`Diagnostic` | 3 |
-| `core/validate` | 树结构、引用、数值合法性检查 | `validate(const Robot&)` | 2、3 |
-| `core/kinematics` | rpy、变换组合、FK、世界矩阵 | `makeTransform`、`forwardKinematics` | 2、4 |
+| `core/model` | 领域数据结构 | `RobotModel`、`Link`、`Joint`、`Geometry`、`Material` | 2、3 |
+| `core/parser` | XML → 模型 + 诊断；`package://` 路径解析 | `UrdfParser`、`ParseOptions`、`ParseResult` | 3 |
+| `core/diagnostic` | 结构化诊断记录 | `Diagnostic`、`Severity` | 2、3 |
+| `core/validate` | 树结构、引用、重名等结构合法性检查 | `validate(const RobotModel&, std::vector<Diagnostic>&)` | 2、3 |
+| `core/kinematics` | rpy、变换组合、FK、世界矩阵 | `rpy_to_R`、`axis_angle`、`make_T`；FK 待实现 | 2、4 |
 | `io/mesh` | 三角网格读取与归一化 | `MeshData`、`loadStl`、`loadObj` | 4 |
 | `render/*` | 着色器、VAO/VBO、相机、光照 | `Renderer`、`Camera`、`Shader` | 4、5 |
 | `app/*` | 启动、命令行、场景状态、主循环 | `App`、`Options` | 4、5 |
@@ -187,66 +189,66 @@
 
 ## 6. 数据模型与格式细节
 
-### 6.1 核心结构（示意）
+### 6.1 核心结构（与实现一致）
 
 ```cpp
-namespace urdf {
+namespace urdf_renderer::core {
 
-struct Vec3  { double x = 0, y = 0, z = 0; };
-struct Pose  { Vec3 xyz; Vec3 rpy; };          // 米、弧度
-struct Color { float r = 0.8f, g = 0.8f, b = 0.8f, a = 1.0f; };
+struct Origin { glm::dvec3 xyz{0.0}; glm::dvec3 rpy{0.0}; };   // 米、弧度
+struct Color  { glm::dvec4 rgba{0.2, 0.4, 0.9, 1.0}; };
 
+struct BoxGeometry      { glm::dvec3 size{1.0}; };
+struct SphereGeometry   { double radius = 1.0; };
+struct CylinderGeometry { double radius = 1.0, length = 1.0; };
+struct MeshGeometry {
+  std::string filename;                 // 原始写法（package://、file:// 或相对路径）
+  std::filesystem::path resolved;       // 解析后的路径；找不到时为空
+  glm::dvec3 scale{1.0};
+};
 struct Geometry {
-  enum class Type { Box, Sphere, Cylinder, Mesh };
-  Type type = Type::Box;
-  Vec3 boxSize;                                // box: size
-  double radius = 0, length = 0;               // sphere/cylinder
-  std::string meshPath;                        // 已解析为绝对路径
-  Vec3 scale{1, 1, 1};
+  std::variant<BoxGeometry, SphereGeometry, CylinderGeometry, MeshGeometry> shape;
 };
 
-struct Material { std::string name; Color color; std::string texturePath; };
+struct Material  { std::string name; Color color; };
+struct Visual    { std::string name; Origin origin; Geometry geometry; Material material; };
+struct Collision { std::string name; Origin origin; Geometry geometry; };
 
-struct Visual    { std::string name; Pose origin; Geometry geometry; Material material; };
-struct Collision { std::string name; Pose origin; Geometry geometry; };
-
-struct Inertial {
-  Pose origin;
-  double mass = 0;
-  double ixx = 0, ixy = 0, ixz = 0, iyy = 0, iyz = 0, izz = 0;
-};
+struct Inertial { Origin origin; double mass = 0.0; glm::dmat3 inertia{1.0}; };
 
 enum class JointType { Revolute, Continuous, Prismatic, Fixed, Floating, Planar };
-
-struct JointLimit { bool present = false; double lower = 0, upper = 0, effort = 0, velocity = 0; };
+struct JointLimits { double lower = 0.0, upper = 0.0, effort = 0.0, velocity = 0.0; };
+struct Mimic { std::string joint; double multiplier = 1.0, offset = 0.0; };
 
 struct Joint {
   std::string name;
   JointType type = JointType::Fixed;
-  std::string parentLink, childLink;
-  Pose origin;
-  Vec3 axis{1, 0, 0};                          // joint 坐标系
-  JointLimit limit;
-  std::string mimicJoint;                      // 空 = 不联动
-  double mimicMultiplier = 1.0, mimicOffset = 0.0;
+  std::string parent_link, child_link;
+  Origin origin;
+  glm::dvec3 axis{1.0, 0.0, 0.0};       // 解析时已归一化
+  std::optional<JointLimits> limit;      // continuous/fixed 可缺省
+  std::optional<Mimic> mimic;
 };
 
 struct Link {
   std::string name;
+  std::optional<Inertial> inertial;
   std::vector<Visual> visuals;
   std::vector<Collision> collisions;
-  std::optional<Inertial> inertial;
 };
 
-struct Robot {
+struct RobotModel {
   std::string name;
-  std::vector<Link> links;
-  std::vector<Joint> joints;
-  int rootLink = -1;                           // links 下标
+  std::map<std::string, Link> links;
+  std::map<std::string, Joint> joints;
+  std::map<std::string, Material> materials;    // robot 级 <material> 定义
+  std::map<std::string, std::vector<std::string>> child_joint_names;
+  std::string root_link;
 };
 
-} // namespace urdf
+} // namespace urdf_renderer::core
 ```
+
+> 数值统一用 `double`（满足 FR-06 的 1e-9 量级校验）；只在 GPU 上传边界转 `float`。字段命名 snake_case 以贴合 XML 元素，函数与类型遵循 11.2 节约定。
 
 解析结果：
 
@@ -255,15 +257,16 @@ enum class Severity { Info, Warning, Error };
 
 struct Diagnostic {
   Severity severity;
-  std::string code;      // 如 "URDF0103"
-  std::string message;   // 中文可读描述
-  int line = 0, column = 0;
+  std::string code;      // 如 "URDF2309"
   std::string element;   // 出错元素路径，如 "robot/link[@name=panda_link0]/visual"
+  int line = 0;          // tinyxml2 行号；0 表示无具体位置
+  std::string message;   // 中文可读描述
 };
 
 struct ParseResult {
-  std::optional<Robot> robot;     // 有 Error 时为空
+  std::optional<RobotModel> robot;   // 有 Error 时为空
   std::vector<Diagnostic> diagnostics;
+  bool ok() const;
 };
 ```
 
@@ -278,12 +281,12 @@ struct ParseResult {
 | `joint@type` | revolute/continuous/prismatic/fixed | floating/planar：告警并视为 fixed（不驱动） |
 | `joint/parent@link`、`child@link` | 引用解析 | 不存在 → Error |
 | `origin@xyz/@rpy` | 位姿 | 单位米 / 弧度；缺省为零 |
-| `axis@xyz` | 关节轴 | 归一化；长度 0 → 告警并取 (1,0,0) |
-| `limit@lower/@upper/@effort/@velocity` | 限位 | continuous 无 lower/upper；滑块范围用 limit，缺省 ±π |
-| `mimic@joint/@multiplier/@offset` | 联动 | 目标关节不存在 → Warning |
+| `axis@xyz` | 关节轴 | 已归一化；长度 0 → Warning 并回退 (1,0,0) |
+| `limit@lower/@upper/@effort/@velocity` | 限位 | continuous/fixed 可缺省；滑块范围用 limit，缺省 ±π（UI 阶段） |
+| `mimic@joint/@multiplier/@offset` | 联动 | 已实现；目标关节不存在或成环 → Warning 并断开联动 |
 | `geometry/box@size`、`sphere@radius`、`cylinder@radius/@length` | 基本体 | 参数 > 0 校验 |
-| `geometry/mesh@filename/@scale` | mesh | `package://` / `file://` / 相对路径 |
-| `material@name`、`color@rgba`、`texture@filename` | 材质 | robot 级定义 + visual 内联/引用 |
+| `geometry/mesh@filename/@scale` | mesh | 已解析 `package://` / `file://` / 相对路径；文件缺失 → Warning（占位渲染待 M3） |
+| `material@name`、`color@rgba`、`texture@filename` | 材质 | robot 级定义 + visual 内联/按名引用；texture 暂不支持（Info） |
 | `collision` | 同 geometry | 只显示，不做碰撞计算 |
 | `inertial` | 质量、6 个惯量分量 | 仅存储备查，渲染不用 |
 | `transmission`、`gazebo` 等扩展 | 跳过 + Info | 论文中说明 |
@@ -322,7 +325,8 @@ struct ParseResult {
 
 - `package://<pkg>/<rel>` → 在配置的包根列表中查找含 `package.xml` 的 `<pkg>` 目录，拼成绝对路径；
 - `file://` → 去前缀；裸相对路径 → 相对于 URDF 文件所在目录；
-- 找不到时：Warning + 渲染 0.1 m 占位立方体，并把期望路径写进 UI 诊断面板。
+- 找不到时：Warning + 渲染 0.1 m 占位立方体，并把期望路径写进 UI 诊断面板；
+- 实现位置：`core/parser/XmlUtil.cpp::resolveMeshPath`，包根通过 `ParseOptions::package_roots` 传入。
 
 ### 6.5 校验规则
 
@@ -333,9 +337,9 @@ struct ParseResult {
 | 无环（DFS 着色） | Error | 拒绝加载 |
 | joint parent ≠ child | Error | 拒绝加载 |
 | link/joint 重名 | Error | 拒绝加载 |
-| 几何参数 ≤ 0、NaN/Inf | Warning | 跳过该 visual |
-| mesh 文件不存在 | Warning | 占位 |
-| 未知元素/属性 | Info | 忽略 |
+| 几何参数 ≤ 0、NaN/Inf | Error | 拒绝加载（严格模式，先保证数据可信） |
+| mesh 文件不存在 | Warning | 占位立方体（M3 渲染阶段实现） |
+| 未知元素/属性 | Info | 忽略（robot/link/joint/visual/collision/inertial/material 层级已实现） |
 | mimic 目标不存在或成环 | Warning | 断开联动 |
 
 ---
@@ -436,7 +440,7 @@ urdf-renderer [options] <model.urdf>
 | 里程碑 | 起止 | 主题 | 主要产出 | 验收标准 |
 |--------|------|------|----------|----------|
 | M0 | 11-02 — 11-08 | 立项 | README、本计划、仓库规范、环境清单 | 文档评审通过；目录与 .gitignore 定稿 |
-| M1 | 11-09 — 11-29 | 调研与选型 | 格式对比报告（URDF/SDF/MJCF/USD）、URDF 精读笔记、技术验证 demo（窗口 + 相机 + 三角面 + ImGui）、依赖体积记录 | demo 在目标机稳定 60 fps；vcpkg 构建一次通过；ADR-001/004 转为"已定" |
+| M1 | 11-09 — 11-29 | 调研与选型 | 格式对比报告（URDF/SDF/MJCF/USD）、URDF 精读笔记、技术验证 demo（窗口 + 相机 + 三角面 + ImGui）、依赖体积记录 | demo 在目标机稳定 60 fps；依赖一次配置通过；ADR-001/004 转为"已定" |
 | M2 | 11-30 — 2027-01-03 | 解析器与数据模型 | `core` 全部、CLI `--dump-tree/--validate`、单测 ≥ 30 例 | 3 个样例结构与预期一致；非法样例全部拦截；覆盖率 ≥ 80% |
 | M3 | 01-04 — 02-07 | 渲染核心 | `io/mesh`、`render`、Blinn-Phong、FK 驱动渲染、截图模式 | Panda 正确显示；FK 与解析解一致；截图可复现 |
 | — | 02-08 — 02-21 | 寒假缓冲 | 论文第 2–3 章初稿、backlog 清理 | 不引入新功能 |
@@ -472,18 +476,18 @@ gantt
 - [x] 生成 README.md 与 docs/PLAN.md；
 - [ ] 确认技术路线（ADR-001）与是否支持 DAE；
 - [ ] 目录骨架、CMakePresets 草案、`.clang-format`；
-- [ ] 在 E: 盘准备 vcpkg 与样例缓存目录。
+- [x] 在 E: 盘准备依赖缓存（`.deps/`）与样例目录。
 
 **M1（11-09 — 11-29）**
 
-- W1：格式调研报告框架；安装 VS2022/CMake/Ninja/vcpkg；跑通 GLFW + GLAD + ImGui 窗口；
+- W1：格式调研报告框架；配置 VS2022/CMake/Ninja 与 FetchContent 依赖；跑通 GLFW + GLAD + ImGui 窗口；
 - W2：相机 + 光照 + 三角面 demo；STL/OBJ/DAE 加载 spike；确定 ADR-001/004；
 - W3：URDF 规范精读（元素、rpy、joint 语义），写"位姿约定"草稿；demo 迭代为可旋转机器人占位盒；
 - 门禁：demo 在目标机 60 fps、依赖体积记录在案，否则启动备选方案评估（见风险 R1）。
 
 **M2（11-30 — 2027-01-03）**
 
-- W1：`model.hpp` + parser 骨架（robot/link/joint）；
+- W1：`core/model` + `core/parser` 骨架（robot/link/joint）；
 - W2：geometry/material/inertial/limit/mimic；诊断系统；
 - W3：validate（树、环、重名、数值）；`package://` 解析；
 - W4：CLI `--dump-tree` / `--validate`；单测补齐；样例 S1/S2/S5 入库；
@@ -529,7 +533,7 @@ gantt
 
 | ID | 风险 | 概率 | 影响 | 对策 | 触发条件 |
 |----|------|------|------|------|----------|
-| R1 | 构建环境（vcpkg/Assimp/驱动）拖垮进度 | 中 | 高 | 依赖锁版本、装 E: 盘、M1 第 1 周即跑通最小 demo；备选 Python+ModernGL 仅用于验证算法，不换主栈 | M1 W1 结束仍无法出窗口 |
+| R1 | 构建环境（依赖拉取/Assimp/驱动）拖垮进度 | 中 | 高 | 依赖锁版本、装 E: 盘、M1 第 1 周即跑通最小 demo；备选 Python+ModernGL 仅用于验证算法，不换主栈 | M1 W1 结束仍无法出窗口 |
 | R2 | DAE/纹理/材质兼容性差 | 高 | 中 | 先 STL/OBJ；DAE 缺失时降级为纯色；样例优先选 STL 模型 | Assimp spike 失败 |
 | R3 | rpy/坐标约定错误导致模型姿势诡异 | 中 | 中 | 单测对照解析解；画坐标轴；用已知对称模型目视校验；论文写清推导 | FK 单测失败 |
 | R4 | 性能不达标（大模型掉帧） | 中 | 中 | mesh 去重、合批、纹理延迟加载、视锥剔除、LOD（可选）；先测后优 | M5 W1 基准低于目标 50% |
@@ -551,8 +555,8 @@ gantt
 ### 11.2 代码
 
 - `clang-format`（LLVM 基础，4 空格）；`clang-tidy` 基本检查；
-- 命名：类型 `PascalCase`，函数/变量 `camelCase`，私有成员 `_` 尾缀，常量 `kPascalCase`；
-- 头文件 `#pragma once`；公共 API 放 `src/<模块>/`，不暴露 tinyxml2/GLM 类型到 `core` 之外；
+- 命名：类型 `PascalCase`，函数 `camelCase`，数据字段与局部变量 `snake_case`（贴合 XML），私有成员 `_` 尾缀，常量 `kPascalCase`；
+- 头文件 `#pragma once`；`model` / `parser` / `validate` 的公开头不暴露 tinyxml2；GLM 作为 core 的数学类型保留在模型层；
 - 错误处理：解析用 `Diagnostic` 而非异常；不可恢复错误返回 `ParseResult{nullopt}`；
 - 日志：统一 `spdlog` 或自研轻量宏（M1 决定），级别可配。
 

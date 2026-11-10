@@ -1,48 +1,28 @@
-#include "RobotModel.h"
+#include "diagnostic/Diagnostic.h"
+#include "model/RobotModel.h"
+#include "parser/UrdfParser.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
-#include <fstream>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace urdf_renderer::core
 {
     namespace
     {
-        class TempUrdfFile
+        ParseResult parseXml(const std::string &xml)
         {
-        public:
-            explicit TempUrdfFile(const std::string &xml)
-            {
-                static unsigned counter = 0;
-                path_ = std::filesystem::path(::testing::TempDir()) /
-                        ("urdf_renderer_test_" + std::to_string(counter++) + ".urdf");
+            return UrdfParser{}.parseString(xml);
+        }
 
-                std::ofstream out(path_, std::ios::binary);
-                out << xml;
-            }
-
-            ~TempUrdfFile()
-            {
-                std::error_code ec;
-                std::filesystem::remove(path_, ec);
-            }
-
-            TempUrdfFile(const TempUrdfFile &) = delete;
-            TempUrdfFile &operator=(const TempUrdfFile &) = delete;
-
-            const std::filesystem::path &path() const { return path_; }
-
-        private:
-            std::filesystem::path path_;
-        };
-
-        bool parseXml(const std::string &xml, RobotModel &model)
+        bool hasDiagnostic(const ParseResult &result, const std::string &code)
         {
-            TempUrdfFile file(xml);
-            return model.initByURDF(file.path());
+            return std::any_of(result.diagnostics.begin(), result.diagnostics.end(),
+                               [&code](const Diagnostic &diagnostic) { return diagnostic.code == code; });
         }
 
         std::string wrapRobot(const std::string &body)
@@ -64,17 +44,19 @@ namespace urdf_renderer::core
         void expectParseFails(const std::string &xml)
         {
             SCOPED_TRACE(xml);
-            RobotModel model;
-            EXPECT_FALSE(parseXml(xml, model));
+            const ParseResult result = parseXml(xml);
+            EXPECT_FALSE(result.ok());
+            EXPECT_FALSE(result.robot.has_value());
         }
-
     }
 
     TEST(RobotModel, ParsesMinimalRobot)
     {
-        RobotModel model;
-        ASSERT_TRUE(parseXml(R"(<robot name="minimal"><link name="base"/></robot>)", model));
+        const ParseResult result = parseXml(R"(<robot name="minimal"><link name="base"/></robot>)");
+        ASSERT_TRUE(result.ok());
+        ASSERT_TRUE(result.robot.has_value());
 
+        const RobotModel &model = *result.robot;
         EXPECT_EQ(model.getName(), "minimal");
         ASSERT_NE(model.getRootLink(), nullptr);
         EXPECT_EQ(model.getRootLink()->name, "base");
@@ -85,9 +67,11 @@ namespace urdf_renderer::core
 
     TEST(RobotModel, RejectsMissingFile)
     {
-        RobotModel model;
+        UrdfParser parser;
         const auto path = std::filesystem::path(::testing::TempDir()) / "urdf_renderer_no_such_file.urdf";
-        EXPECT_FALSE(model.initByURDF(path));
+        const ParseResult result = parser.parseFile(path);
+        EXPECT_FALSE(result.ok());
+        EXPECT_TRUE(hasDiagnostic(result, "URDF0001"));
     }
 
     TEST(RobotModel, RejectsMalformedXml)
@@ -107,9 +91,10 @@ namespace urdf_renderer::core
 
     TEST(RobotModel, AcceptsRobotWithoutName)
     {
-        RobotModel model;
-        ASSERT_TRUE(parseXml(R"(<robot><link name="base"/></robot>)", model));
-        EXPECT_TRUE(model.getName().empty());
+        const ParseResult result = parseXml(R"(<robot><link name="base"/></robot>)");
+        ASSERT_TRUE(result.ok());
+        EXPECT_TRUE(result.robot->getName().empty());
+        EXPECT_TRUE(hasDiagnostic(result, "URDF0004"));
     }
 
     TEST(RobotModel, ParsesFullRobot)
@@ -159,125 +144,237 @@ namespace urdf_renderer::core
   </joint>
 </robot>)";
 
-        RobotModel model;
-        ASSERT_TRUE(parseXml(xml, model));
+        const ParseResult result = parseXml(xml);
+        ASSERT_TRUE(result.ok());
+        const RobotModel &model = *result.robot;
         EXPECT_EQ(model.getName(), "arm");
 
         const Link *base = model.getLink("base");
         ASSERT_NE(base, nullptr);
         EXPECT_EQ(model.getRootLink(), base);
-        EXPECT_EQ(base->child_joint_names, std::vector<std::string>{"j1"});
-        ASSERT_NE(model.getLink("l1"), nullptr);
-        EXPECT_EQ(model.getLink("l1")->child_joint_names, std::vector<std::string>{"j2"});
-        ASSERT_NE(model.getLink("l2"), nullptr);
-        EXPECT_EQ(model.getLink("l2")->child_joint_names, std::vector<std::string>{"j3"});
+        EXPECT_EQ(model.getChildJointNames("base"), std::vector<std::string>{"j1"});
+        EXPECT_EQ(model.getChildJointNames("l1"), std::vector<std::string>{"j2"});
+        EXPECT_EQ(model.getChildJointNames("l2"), std::vector<std::string>{"j3"});
 
-        EXPECT_FLOAT_EQ(base->inertial.mass, 2.5f);
-        EXPECT_FLOAT_EQ(base->inertial.origin.xyz.z, 0.05f);
-        EXPECT_FLOAT_EQ(base->inertial.inertia[0][0], 0.1f);
-        EXPECT_FLOAT_EQ(base->inertial.inertia[0][1], 0.02f);
-        EXPECT_FLOAT_EQ(base->inertial.inertia[1][0], 0.02f);
-        EXPECT_FLOAT_EQ(base->inertial.inertia[1][1], 0.2f);
-        EXPECT_FLOAT_EQ(base->inertial.inertia[2][2], 0.3f);
+        ASSERT_TRUE(base->inertial.has_value());
+        const Inertial &inertial = *base->inertial;
+        EXPECT_DOUBLE_EQ(inertial.mass, 2.5);
+        EXPECT_DOUBLE_EQ(inertial.origin.xyz.z, 0.05);
+        EXPECT_DOUBLE_EQ(inertial.inertia[0][0], 0.1);
+        EXPECT_DOUBLE_EQ(inertial.inertia[0][1], 0.02);
+        EXPECT_DOUBLE_EQ(inertial.inertia[1][0], 0.02);
+        EXPECT_DOUBLE_EQ(inertial.inertia[1][1], 0.2);
+        EXPECT_DOUBLE_EQ(inertial.inertia[2][2], 0.3);
 
         ASSERT_EQ(base->visuals.size(), 2u);
         const Visual &body = base->visuals[0];
         EXPECT_EQ(body.name, "body");
-        EXPECT_FLOAT_EQ(body.origin.xyz.z, 0.1f);
-        EXPECT_EQ(body.geometry.type, Geomtype::Box);
-        ASSERT_EQ(body.geometry.params.size(), 3u);
-        EXPECT_FLOAT_EQ(body.geometry.params[0], 1.0f);
-        EXPECT_FLOAT_EQ(body.geometry.params[1], 2.0f);
-        EXPECT_FLOAT_EQ(body.geometry.params[2], 3.0f);
+        EXPECT_DOUBLE_EQ(body.origin.xyz.z, 0.1);
+
+        ASSERT_TRUE(std::holds_alternative<BoxGeometry>(body.geometry.shape));
+        const BoxGeometry &box = std::get<BoxGeometry>(body.geometry.shape);
+        EXPECT_EQ(box.size, glm::dvec3(1.0, 2.0, 3.0));
+        EXPECT_EQ(getGeometryType(body.geometry), Geomtype::Box);
+
         EXPECT_EQ(body.material.name, "steel");
-        EXPECT_FLOAT_EQ(body.material.color.rgba.r, 0.5f);
-        EXPECT_FLOAT_EQ(body.material.color.rgba.g, 0.25f);
-        EXPECT_FLOAT_EQ(body.material.color.rgba.b, 0.75f);
-        EXPECT_FLOAT_EQ(body.material.color.rgba.a, 1.0f);
+        EXPECT_DOUBLE_EQ(body.material.color.rgba.r, 0.5);
+        EXPECT_DOUBLE_EQ(body.material.color.rgba.g, 0.25);
+        EXPECT_DOUBLE_EQ(body.material.color.rgba.b, 0.75);
+        EXPECT_DOUBLE_EQ(body.material.color.rgba.a, 1.0);
 
         const Visual &logo = base->visuals[1];
         EXPECT_EQ(logo.name, "logo");
-        EXPECT_EQ(logo.geometry.type, Geomtype::Mesh);
-        EXPECT_EQ(logo.geometry.filename, "package://pkg/logo.stl");
-        EXPECT_EQ(logo.geometry.scale, glm::vec3(2.0f));
+        ASSERT_TRUE(std::holds_alternative<MeshGeometry>(logo.geometry.shape));
+        const MeshGeometry &mesh = std::get<MeshGeometry>(logo.geometry.shape);
+        EXPECT_EQ(mesh.filename, "package://pkg/logo.stl");
+        EXPECT_EQ(mesh.scale, glm::dvec3(2.0));
+        EXPECT_EQ(getGeometryType(logo.geometry), Geomtype::Mesh);
 
         ASSERT_EQ(base->collisions.size(), 1u);
         EXPECT_EQ(base->collisions[0].name, "body_collision");
-        EXPECT_EQ(base->collisions[0].geometry.type, Geomtype::Cylinder);
-        ASSERT_EQ(base->collisions[0].geometry.params.size(), 2u);
-        EXPECT_FLOAT_EQ(base->collisions[0].geometry.params[0], 0.5f);
-        EXPECT_FLOAT_EQ(base->collisions[0].geometry.params[1], 1.2f);
+        ASSERT_TRUE(std::holds_alternative<CylinderGeometry>(base->collisions[0].geometry.shape));
+        const CylinderGeometry &cylinder = std::get<CylinderGeometry>(base->collisions[0].geometry.shape);
+        EXPECT_DOUBLE_EQ(cylinder.radius, 0.5);
+        EXPECT_DOUBLE_EQ(cylinder.length, 1.2);
 
         const Link *l1 = model.getLink("l1");
         ASSERT_NE(l1, nullptr);
         ASSERT_EQ(l1->visuals.size(), 1u);
-        EXPECT_EQ(l1->visuals[0].geometry.type, Geomtype::Sphere);
-        ASSERT_EQ(l1->visuals[0].geometry.params.size(), 1u);
-        EXPECT_FLOAT_EQ(l1->visuals[0].geometry.params[0], 0.1f);
+        ASSERT_TRUE(std::holds_alternative<SphereGeometry>(l1->visuals[0].geometry.shape));
+        const SphereGeometry &sphere = std::get<SphereGeometry>(l1->visuals[0].geometry.shape);
+        EXPECT_DOUBLE_EQ(sphere.radius, 0.1);
 
         const Joint *j1 = model.getJoint("j1");
         ASSERT_NE(j1, nullptr);
         EXPECT_EQ(j1->type, JointType::Revolute);
         EXPECT_EQ(j1->parent_link, "base");
         EXPECT_EQ(j1->child_link, "l1");
-        EXPECT_EQ(j1->origin.xyz, glm::vec3(0.0f, 0.0f, 0.5f));
-        EXPECT_EQ(j1->origin.rpy, glm::vec3(0.0f, 0.1f, 0.2f));
-        EXPECT_EQ(j1->axis.xyz, glm::vec3(0.0f, 0.0f, 1.0f));
-        EXPECT_FLOAT_EQ(j1->limit.lower, -1.5f);
-        EXPECT_FLOAT_EQ(j1->limit.upper, 1.5f);
-        EXPECT_FLOAT_EQ(j1->limit.effort, 10.0f);
-        EXPECT_FLOAT_EQ(j1->limit.velocity, 2.0f);
+        EXPECT_EQ(j1->origin.xyz, glm::dvec3(0.0, 0.0, 0.5));
+        EXPECT_EQ(j1->origin.rpy, glm::dvec3(0.0, 0.1, 0.2));
+        EXPECT_EQ(j1->axis.xyz, glm::dvec3(0.0, 0.0, 1.0));
+        ASSERT_TRUE(j1->limit.has_value());
+        EXPECT_DOUBLE_EQ(j1->limit->lower, -1.5);
+        EXPECT_DOUBLE_EQ(j1->limit->upper, 1.5);
+        EXPECT_DOUBLE_EQ(j1->limit->effort, 10.0);
+        EXPECT_DOUBLE_EQ(j1->limit->velocity, 2.0);
 
         const Joint *j2 = model.getJoint("j2");
         ASSERT_NE(j2, nullptr);
         EXPECT_EQ(j2->type, JointType::Prismatic);
-        EXPECT_FLOAT_EQ(j2->limit.upper, 0.4f);
+        ASSERT_TRUE(j2->limit.has_value());
+        EXPECT_DOUBLE_EQ(j2->limit->upper, 0.4);
 
         const Joint *j3 = model.getJoint("j3");
         ASSERT_NE(j3, nullptr);
         EXPECT_EQ(j3->type, JointType::Fixed);
-        EXPECT_EQ(j3->origin.xyz, glm::vec3(0.0f, 0.0f, 0.3f));
+        EXPECT_EQ(j3->origin.xyz, glm::dvec3(0.0, 0.0, 0.3));
     }
 
     TEST(RobotModel, AcceptsContinuousJointWithoutLimit)
     {
-        RobotModel model;
-        const std::string xml = withTwoLinks(
-            R"(<joint name="j" type="continuous"><parent link="a"/><child link="b"/></joint>)");
-        ASSERT_TRUE(parseXml(xml, model));
-        ASSERT_NE(model.getJoint("j"), nullptr);
-        EXPECT_EQ(model.getJoint("j")->type, JointType::Continuous);
+        const ParseResult result = parseXml(withTwoLinks(
+            R"(<joint name="j" type="continuous"><parent link="a"/><child link="b"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+
+        const Joint *j = result.robot->getJoint("j");
+        ASSERT_NE(j, nullptr);
+        EXPECT_EQ(j->type, JointType::Continuous);
+        EXPECT_FALSE(j->limit.has_value());
     }
 
     TEST(RobotModel, UsesDefaultsForOptionalJointFields)
     {
-        RobotModel model;
-        const std::string xml = withTwoLinks(
-            R"(<joint name="j" type="revolute"><parent link="a"/><child link="b"/><limit/></joint>)");
-        ASSERT_TRUE(parseXml(xml, model));
+        const ParseResult result = parseXml(withTwoLinks(
+            R"(<joint name="j" type="revolute"><parent link="a"/><child link="b"/><limit/></joint>)"));
+        ASSERT_TRUE(result.ok());
 
-        const Joint *j = model.getJoint("j");
+        const Joint *j = result.robot->getJoint("j");
         ASSERT_NE(j, nullptr);
-        EXPECT_EQ(j->origin.xyz, glm::vec3(0.0f));
-        EXPECT_EQ(j->origin.rpy, glm::vec3(0.0f));
-        EXPECT_EQ(j->axis.xyz, glm::vec3(1.0f, 0.0f, 0.0f));
-        EXPECT_FLOAT_EQ(j->limit.lower, 0.0f);
-        EXPECT_FLOAT_EQ(j->limit.upper, 0.0f);
-        EXPECT_FLOAT_EQ(j->limit.effort, 0.0f);
-        EXPECT_FLOAT_EQ(j->limit.velocity, 0.0f);
+        EXPECT_EQ(j->origin.xyz, glm::dvec3(0.0));
+        EXPECT_EQ(j->origin.rpy, glm::dvec3(0.0));
+        EXPECT_EQ(j->axis.xyz, glm::dvec3(1.0, 0.0, 0.0));
+        ASSERT_TRUE(j->limit.has_value());
+        EXPECT_DOUBLE_EQ(j->limit->lower, 0.0);
+        EXPECT_DOUBLE_EQ(j->limit->upper, 0.0);
+        EXPECT_DOUBLE_EQ(j->limit->effort, 0.0);
+        EXPECT_DOUBLE_EQ(j->limit->velocity, 0.0);
     }
 
     TEST(RobotModel, UsesDefaultMeshScale)
     {
-        RobotModel model;
-        const std::string xml = withLinkBody(
-            R"(<visual><geometry><mesh filename="a.stl"/></geometry></visual>)");
-        ASSERT_TRUE(parseXml(xml, model));
+        const ParseResult result = parseXml(withLinkBody(
+            R"(<visual><geometry><mesh filename="a.stl"/></geometry></visual>)"));
+        ASSERT_TRUE(result.ok());
 
-        const Link *link = model.getLink("base");
+        const Link *link = result.robot->getLink("base");
         ASSERT_NE(link, nullptr);
         ASSERT_EQ(link->visuals.size(), 1u);
-        EXPECT_EQ(link->visuals[0].geometry.scale, glm::vec3(1.0f));
+        ASSERT_TRUE(std::holds_alternative<MeshGeometry>(link->visuals[0].geometry.shape));
+        EXPECT_EQ(std::get<MeshGeometry>(link->visuals[0].geometry.shape).scale, glm::dvec3(1.0));
+    }
+
+    TEST(RobotModel, ParsesMimicJoint)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<link name="a"/><link name="b"/>)"
+            R"(<joint name="j" type="prismatic">)"
+            R"(<parent link="a"/><child link="b"/><limit/>)"
+            R"(<mimic joint="master" multiplier="-2" offset="0.5"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+
+        const Joint *j = result.robot->getJoint("j");
+        ASSERT_NE(j, nullptr);
+        // 目标关节不存在：校验阶段告警并断开联动
+        EXPECT_FALSE(j->mimic.has_value());
+        EXPECT_TRUE(hasDiagnostic(result, "URDF2401"));
+    }
+
+    TEST(RobotModel, ParsesMimicJointAttributes)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<link name="a"/><link name="b"/><link name="c"/>)"
+            R"(<joint name="master" type="prismatic">)"
+            R"(<parent link="b"/><child link="c"/><limit/></joint>)"
+            R"(<joint name="j" type="prismatic">)"
+            R"(<parent link="a"/><child link="b"/><limit/>)"
+            R"(<mimic joint="master" multiplier="-2" offset="0.5"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+
+        const Joint *j = result.robot->getJoint("j");
+        ASSERT_NE(j, nullptr);
+        ASSERT_TRUE(j->mimic.has_value());
+        EXPECT_EQ(j->mimic->joint, "master");
+        EXPECT_DOUBLE_EQ(j->mimic->multiplier, -2.0);
+        EXPECT_DOUBLE_EQ(j->mimic->offset, 0.5);
+    }
+
+    TEST(RobotModel, DropsMimicCycle)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<link name="a"/><link name="b"/><link name="c"/>)"
+            R"(<joint name="j1" type="fixed"><parent link="a"/><child link="b"/><mimic joint="j2"/></joint>)"
+            R"(<joint name="j2" type="fixed"><parent link="b"/><child link="c"/><mimic joint="j1"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+        EXPECT_TRUE(hasDiagnostic(result, "URDF2401"));
+
+        const Joint *j1 = result.robot->getJoint("j1");
+        const Joint *j2 = result.robot->getJoint("j2");
+        ASSERT_NE(j1, nullptr);
+        ASSERT_NE(j2, nullptr);
+        EXPECT_TRUE(!j1->mimic.has_value() || !j2->mimic.has_value());
+    }
+
+    TEST(RobotModel, ResolvesRobotLevelMaterialReference)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<material name="blue"><color rgba="0.1 0.2 0.3 1"/></material>)"
+            R"(<link name="base"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="blue"/></visual></link>)"));
+        ASSERT_TRUE(result.ok());
+
+        ASSERT_NE(result.robot->getMaterial("blue"), nullptr);
+        EXPECT_DOUBLE_EQ(result.robot->getMaterial("blue")->color.rgba.b, 0.3);
+
+        const Link *base = result.robot->getLink("base");
+        ASSERT_NE(base, nullptr);
+        ASSERT_EQ(base->visuals.size(), 1u);
+        EXPECT_EQ(base->visuals[0].material.name, "blue");
+        EXPECT_DOUBLE_EQ(base->visuals[0].material.color.rgba.r, 0.1);
+        EXPECT_DOUBLE_EQ(base->visuals[0].material.color.rgba.g, 0.2);
+        EXPECT_DOUBLE_EQ(base->visuals[0].material.color.rgba.b, 0.3);
+    }
+
+    TEST(RobotModel, DowngradesFloatingJointToFixed)
+    {
+        const ParseResult result = parseXml(withTwoLinks(
+            R"(<joint name="j" type="floating"><parent link="a"/><child link="b"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+
+        const Joint *j = result.robot->getJoint("j");
+        ASSERT_NE(j, nullptr);
+        EXPECT_EQ(j->type, JointType::Fixed);
+        EXPECT_TRUE(hasDiagnostic(result, "URDF2304"));
+    }
+
+    TEST(RobotModel, NormalizesAxisAndFallsBackOnZeroVector)
+    {
+        const ParseResult result = parseXml(withTwoLinks(
+            R"(<joint name="scaled" type="continuous"><parent link="a"/><child link="b"/>)"
+            R"(<axis xyz="0 0 2"/></joint>)"));
+
+        const Joint *scaled = result.robot ? result.robot->getJoint("scaled") : nullptr;
+        ASSERT_NE(scaled, nullptr);
+        EXPECT_EQ(scaled->axis.xyz, glm::dvec3(0.0, 0.0, 1.0));
+
+        const ParseResult zero_result = parseXml(withTwoLinks(
+            R"(<joint name="zero" type="continuous"><parent link="a"/><child link="b"/>)"
+            R"(<axis xyz="0 0 0"/></joint>)"));
+        ASSERT_TRUE(zero_result.ok());
+        const Joint *zero = zero_result.robot->getJoint("zero");
+        ASSERT_NE(zero, nullptr);
+        EXPECT_EQ(zero->axis.xyz, glm::dvec3(1.0, 0.0, 0.0));
+        EXPECT_TRUE(hasDiagnostic(zero_result, "URDF1202"));
     }
 
     TEST(RobotModel, RejectsLinkWithoutName)
@@ -403,6 +500,28 @@ namespace urdf_renderer::core
             R"(<joint name="j" type="fixed"><parent link="a"/><child link="b"/><origin rpy="0 0 nope"/></joint>)"));
     }
 
+    TEST(RobotModel, RejectsNonFiniteOrigin)
+    {
+        expectParseFails(withTwoLinks(
+            R"(<joint name="j" type="fixed"><parent link="a"/><child link="b"/><origin xyz="nan 0 0"/></joint>)"));
+        expectParseFails(withTwoLinks(
+            R"(<joint name="j" type="fixed"><parent link="a"/><child link="b"/><origin rpy="0 inf 0"/></joint>)"));
+    }
+
+    TEST(RobotModel, RejectsNonFiniteAxis)
+    {
+        expectParseFails(withTwoLinks(
+            R"(<joint name="j" type="continuous"><parent link="a"/><child link="b"/><axis xyz="nan 0 0"/></joint>)"));
+    }
+
+    TEST(RobotModel, RejectsNonFiniteLimit)
+    {
+        expectParseFails(withTwoLinks(
+            R"(<joint name="j" type="revolute"><parent link="a"/><child link="b"/><limit lower="nan"/></joint>)"));
+        expectParseFails(withTwoLinks(
+            R"(<joint name="j" type="revolute"><parent link="a"/><child link="b"/><limit velocity="inf"/></joint>)"));
+    }
+
     TEST(RobotModel, RejectsInvalidAxis)
     {
         expectParseFails(withTwoLinks(
@@ -514,14 +633,11 @@ namespace urdf_renderer::core
             R"(<inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0"/></inertial>)"));
     }
 
-    TEST(RobotModel, KeepsPreviousModelAfterFailedParse)
+    TEST(RobotModel, FailedParseReturnsNoModel)
     {
-        RobotModel model;
-        ASSERT_TRUE(parseXml(R"(<robot name="first"><link name="base"/></robot>)", model));
-
-        EXPECT_FALSE(parseXml(R"(<robot name="second"><link/></robot>)", model));
-
-        EXPECT_EQ(model.getName(), "first");
-        EXPECT_NE(model.getLink("base"), nullptr);
+        const ParseResult result = parseXml(R"(<robot name="test"><link/></robot>)");
+        EXPECT_FALSE(result.ok());
+        EXPECT_FALSE(result.robot.has_value());
+        EXPECT_FALSE(result.diagnostics.empty());
     }
 }

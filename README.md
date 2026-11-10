@@ -5,7 +5,7 @@
 > 西安电子科技大学 · 计算机科学与技术学院 · 本科毕业设计
 > 指导教师：李广鑫 副教授
 > 项目周期：2026-11-09 — 2027-05-21
-> 当前阶段：**M0 立项**（2026-11-02），功能代码尚未开始
+> 当前阶段：**M1 调研与选型**（2026-11-10），解析核心已提前落地，详见第 3 节
 
 ---
 
@@ -21,22 +21,22 @@
 
 | # | 任务书条目 | 本项目落点 | 里程碑 | 状态 |
 |---|-----------|-----------|--------|------|
-| 1 | 总结对比机器人描述格式 | 格式调研报告（URDF / SDF / MJCF / USD） | M1 | 未开始 |
-| 2 | 分析 URDF 格式，重点分析 visual 与位姿矩阵 | 数据模型 + 位姿约定文档 | M1–M2 | 未开始 |
-| 3 | 设计解析程序，得到可用数据结构 | `src/core` 解析器与 `RobotModel` | M2 | 未开始 |
+| 1 | 总结对比机器人描述格式 | 格式调研报告（URDF / SDF / MJCF / USD） | M1 | 初稿完成（`Agent/2026-11-02-task1-survey`） |
+| 2 | 分析 URDF 格式，重点分析 visual 与位姿矩阵 | 数据模型 + 位姿约定文档 | M1–M2 | 初稿完成（`Agent/2026-11-02-task2-analysis` + PLAN 6.3） |
+| 3 | 设计解析程序，得到可用数据结构 | `src/core`（model / parser / validate） | M2 | 进行中：模型、解析、校验已完成；CLI 与测试待补齐 |
 | 4 | 位姿矩阵 / 矩阵变换 + OpenGL 渲染 | 正向运动学 + `src/render` | M3 | 未开始 |
 | 5 | 旋转、光照、缩放等交互 | 轨道相机 + Blinn-Phong 光照 + ImGui 面板 | M4 | 未开始 |
-| 6 | 从简单到复杂的样例全面测试 | `tests/` + `assets/samples/` + 测试报告 | M5 | 未开始 |
+| 6 | 从简单到复杂的样例全面测试 | `test/` + `assets/samples/` + 测试报告 | M5 | 未开始 |
 | 7 | 论文撰写 | 第 2–6 章素材随里程碑产出 | M6 | 未开始 |
 
 ## 3. 功能清单（规划）
 
-- [ ] 解析 `robot / link / joint / visual / collision / inertial / material`
-- [ ] 支持关节类型 `revolute / continuous / prismatic / fixed`（`floating / planar` 解析但降级处理并告警）
-- [ ] 父子关系建树、循环引用与悬空引用检测、带行号的错误诊断
+- [x] 解析 `robot / link / joint / visual / collision / inertial / material`
+- [x] 支持关节类型 `revolute / continuous / prismatic / fixed`（`floating / planar` 解析但降级处理并告警）
+- [x] 父子关系建树、循环引用与悬空引用检测、带行号的错误诊断
 - [ ] 位姿链计算：`origin(xyz, rpy)` 组合与正向运动学（FK）
 - [ ] mesh 加载：STL（binary/ascii）、OBJ；DAE 由 Assimp 兜底（M1 决策）
-- [ ] `package://` / `file://` 路径解析与模型搜索根目录配置
+- [x] `package://` / `file://` 路径解析与模型搜索根目录配置（解析器侧；CLI 参数待接入）
 - [ ] Blinn-Phong 光照：环境光 + 方向光 + 点光源，参数可调
 - [ ] 轨道相机：左键旋转、右键/中键平移、滚轮缩放、双击聚焦
 - [ ] 关节滑块实时驱动模型（revolute / prismatic）
@@ -63,33 +63,32 @@
 > **刻意自研的部分**（任务书第 4 条的核心）：`rpy → R` 的约定与实现、`T_world = T_parent · T_origin · M(q)` 变换链、法线矩阵、轨道相机矩阵、Blinn-Phong 着色器。
 > **不重复造轮子**：4×4 矩阵乘法、向量运算使用 GLM，论文中讲清原理即可，不手搓数值库。
 >
-> **依赖获取（2026-11-06 起）**：GLM 1.0.3、tinyxml2 11.0.0、GoogleTest 1.15.2 全部由 CMake `FetchContent` 在首次配置时自动下载并编译，缓存于 `build/<preset>/_deps/`，无需手动装包；若系统里已有对应 CMake 包（如 `glm::glm`）则优先使用。首次配置需要网络，之后可离线增量构建。
+> **依赖获取（2026-11-06 起）**：GLM 1.0.3、tinyxml2 11.0.0、spdlog 1.17.0、GoogleTest 1.15.2 全部由 CMake `FetchContent` 在首次配置时自动下载并编译，统一缓存于仓库根 `.deps/`（mingw/msvc 预设共用），无需手动装包；若系统里已有对应 CMake 包（如 `glm::glm`）则优先使用。首次配置需要网络，之后可离线增量构建。
 
-## 5. 目录结构（规划）
+## 5. 目录结构
 
 ```text
 urdf-renderer/
 ├─ CMakeLists.txt              # 顶层构建脚本
-├─ CMakePresets.json           # windows-* 预设
+├─ CMakePresets.json           # debug / release 与 mingw-* / msvc-* 预设
 ├─ README.md                   # 本文件（进版本库）
 ├─ .gitignore
-├─ cmake/                      # 依赖查找、编译选项、工具链
+├─ scripts/                    # MSVC / 工具链环境脚本
 ├─ src/
-│  ├─ main.cpp                 # 入口：命令行参数 → App
-│  ├─ core/                    # URDF 领域模型与解析
-│  │  ├─ model.hpp             # Robot / Link / Joint / Visual / ...
-│  │  ├─ parser.hpp/.cpp       # XML → RobotModel + 诊断
-│  │  └─ kinematics.hpp/.cpp   # rpy、变换链、FK
-│  ├─ io/                      # mesh、纹理、路径解析
-│  ├─ render/                  # OpenGL 封装：shader / mesh / camera / lighting
-│  ├─ app/                     # 应用生命周期、场景组织
-│  └─ ui/                      # Dear ImGui 面板
-├─ tests/
-│  ├─ unit/                    # 解析器、数学、FK 单元测试
-│  └─ data/                    # 非法/边界 URDF
-├─ assets/
-│  ├─ shaders/                 # GLSL
-│  └─ samples/                 # 开源机器人模型（含 LICENSE）
+│  ├─ main.cpp                 # 入口（CLI 待接入）
+│  ├─ log/                     # urdf_log：spdlog 封装
+│  ├─ core/                    # URDF 领域模型与解析（不含 GL / ImGui）
+│  │  ├─ diagnostic/           # Diagnostic、Severity
+│  │  ├─ model/                # RobotModel / Link / Joint / Geometry / Material
+│  │  ├─ parser/               # UrdfParser、XML 工具、元素解析
+│  │  ├─ validate/             # 树结构、引用、重名校验
+│  │  └─ kinematics/           # Transform.h（rpy、齐次变换；FK 待实现）
+│  ├─ io/                      # 规划：mesh、纹理加载
+│  ├─ render/                  # 规划：OpenGL 封装
+│  ├─ app/                     # 规划：应用生命周期、场景组织
+│  └─ ui/                      # 规划：Dear ImGui 面板
+├─ test/unit/                  # 单元测试（GoogleTest / ctest）
+├─ assets/                     # 规划：shaders / samples
 ├─ docs/                       # 任务书（本地）+ PLAN.md
 └─ Agent/                      # Agent 过程性产出（本地目录）
 ```
