@@ -1,0 +1,19 @@
+# 学院下发的任务书等材料留在本地，不进版本库
+/docs/*
+# 但项目计划要进版本库（否则原始克隆拿不到计划）
+!/docs/PLAN.md
+
+# Agent 过程产出（调研笔记、草稿、日志、临时脚本）
+/Agent
+
+# 本机预设编译环境（由 scripts/setup-msvc.ps1 生成）
+/CMakeUserPresets.json
+
+# 构建产物
+/build/
+
+# 运行期日志（spdlog 滚动文件）
+/logs/
+
+# FetchContent 依赖源码缓存（首次配置自动下载）
+/.deps/

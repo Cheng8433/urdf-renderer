@@ -1,0 +1,10 @@
+{
+  // 强制使用 CMakePresets.json，不依赖 VS Installer 的实例注册（本机 vswhere 已坏）
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true,
+  "cmake.buildDirectory": "${workspaceFolder}/build",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "C_Cpp.formatting": "clangFormat",
+  "editor.formatOnSave": true,
+  "editor.formatOnSaveMode": "file"
+}
