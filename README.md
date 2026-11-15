@@ -64,7 +64,7 @@
 > **刻意自研的部分**（任务书第 4 条的核心）：`rpy → R` 的约定与实现、`T_world = T_parent · T_origin · M(q)` 变换链、法线矩阵、轨道相机矩阵、Blinn-Phong 着色器。
 > **不重复造轮子**：4×4 矩阵乘法、向量运算使用 GLM，论文中讲清原理即可，不手搓数值库。
 >
-> **依赖获取（2026-11-06 起）**：GLM 1.0.3、tinyxml2 11.0.0、spdlog 1.17.0、GoogleTest 1.15.2 全部由 CMake `FetchContent` 在首次配置时自动下载并编译，统一缓存于仓库根 `.deps/`（mingw/msvc 预设共用），无需手动装包；若系统里已有对应 CMake 包（如 `glm::glm`）则优先使用。首次配置需要网络，之后可离线增量构建。
+> **依赖获取（2026-11-06 起）**：GLM 1.0.3、tinyxml2 11.0.0、spdlog 1.17.0、GoogleTest 1.15.2、GLFW 3.4 全部由 CMake `FetchContent` 在首次配置时自动下载并编译，统一缓存于仓库根 `.deps/`（mingw/msvc 预设共用），无需手动装包；若系统里已有对应 CMake 包（如 `glm::glm`）则优先使用。GLAD 2 没有可链接的发布物，只有 Python 生成器，因此按固定参数（`gl:core=3.3`、`--reproducible`）生成的加载器源码直接入库 `third_party/glad/`，构建不依赖 Python 与网络，重新生成方法见该目录 README。首次配置需要网络，之后可离线增量构建。
 
 ## 5. 目录结构
 
@@ -76,8 +76,7 @@ urdf-renderer/
 ├─ .gitignore
 ├─ scripts/                    # 工具链配置脚本（setup-msvc / setup-mingw）
 ├─ src/
-│  ├─ cli/                     # urdf-cli：无界面校验 / 结构导出入口
-│  ├─ gui/                     # urdf-renderer：OpenGL + ImGui 桌面入口
+│  ├─ cli/                     # urdfc：无界面校验 / 结构导出入口
 │  ├─ log/                     # urdf_log：spdlog 封装
 │  ├─ core/                    # URDF 领域模型与解析（不含 GL / ImGui）
 │  │  ├─ diagnostic/           # Diagnostic、Severity
@@ -86,12 +85,14 @@ urdf-renderer/
 │  │  ├─ validate/             # 树结构、引用、重名校验
 │  │  └─ kinematics/           # Transform.h（rpy、齐次变换；FK 待实现）
 │  ├─ io/                      # 规划：mesh、纹理加载
-│  ├─ render/                  # 规划：OpenGL 封装
-│  ├─ app/                     # 规划：应用生命周期、场景组织
-│  └─ ui/                      # 规划：Dear ImGui 面板
+│  ├─ render/                  # urdf_render：GLFW/GLAD、Window；Renderer 待实现
+│  ├─ ui/                      # 规划：Dear ImGui 面板（当前为占位接口库）
+│  └─ app/                     # urdfr：应用入口、主循环与场景状态（实施中）
+├─ third_party/
+│  └─ glad/                    # GLAD 2 生成的 3.3 Core 加载器（随仓库提交）
 ├─ test/
 │  ├─ unit/                    # 单元测试（GoogleTest / ctest）
-│  └─ integration/             # CLI 集成测试（启动 urdf-cli 跑样例库）
+│  └─ integration/             # CLI 集成测试（启动 urdfc 跑样例库）
 ├─ assets/samples/             # 样例库（good / bad，CLI 集成测试使用）
 ├─ docs/                       # 任务书（本地）+ PLAN.md
 └─ Agent/                      # Agent 过程性产出（本地目录）
@@ -142,11 +143,11 @@ ctest --test-dir build\mingw-debug --output-on-failure
 
 MinGW 不需要 `INCLUDE`/`LIB`（头文件按安装目录相对查找）；MSVC 缺了它们会报 `C1034: iostream: 不包括路径集`，这是两套环境最容易混淆的地方。
 
-运行程序（两个可执行文件共用 `urdf_core` / `urdf_log`）：
+运行程序（两个可执行文件共用 `urdf_core` / `urdf_log`；`urdfr` 另依赖 `urdf_render` / `urdf_ui`）：
 
 ```powershell
-.\build\msvc-debug\src\gui\urdf-renderer.exe   # 桌面 GUI（渲染待接入）
-.\build\msvc-debug\src\cli\urdf-cli.exe        # 无界面 CLI（--validate / --dump-tree / --help / --version）
+.\build\msvc-debug\src\app\urdfr.exe           # 桌面 GUI（渲染待接入）
+.\build\msvc-debug\src\cli\urdfc.exe           # 无界面 CLI（--validate / --dump-tree / --help / --version）
 ```
 
 ### 6.3 VS Code
