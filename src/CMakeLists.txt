@@ -24,6 +24,7 @@ if(NOT glm_FOUND)
 endif()
 
 find_package(spdlog CONFIG QUIET)
+
 if(NOT spdlog_FOUND)
   message(STATUS "spdlog: 系统包未找到，FetchContent 下载 1.17.0")
   set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
@@ -52,9 +53,11 @@ endif()
 add_subdirectory(core)
 add_subdirectory(log)
 
-# 前端层：cli 只依赖 core/log（无 GPU 也能跑）；gui 负责 GL/ImGui。
+# 前端层：cli 只依赖 core/log（无 GPU 也能跑）；render 提供窗口/GL，ui 提供面板。
 add_subdirectory(cli)
-add_subdirectory(gui)
+add_subdirectory(render)
+add_subdirectory(ui)
+add_subdirectory(app)
 
 # VS 双击/调试时默认启动 GUI。
-set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT urdf-renderer)
+set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT urdfr)
