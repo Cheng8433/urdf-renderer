@@ -1,0 +1,2 @@
+add_library(urdf_scene INTERFACE)
+target_include_directories(urdf_scene INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})

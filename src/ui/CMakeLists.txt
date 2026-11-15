@@ -1,3 +1,32 @@
-# 界面层（Dear ImGui 面板）尚未实现，先保留为接口库，供 app 链接占位。
-# 加入 UiLayer 等源文件后改为 STATIC，并链接 imgui。
-add_library(urdf_ui INTERFACE)
+include(FetchContent)
+
+# Dear ImGui v1.93.0-docking：官方仓库不带 CMakeLists，这里手工建静态库，
+# 并把 GLFW / OpenGL3 后端一起编进去。codeload 直链避免 archive 跳转超时。
+FetchContent_Declare(imgui
+  URL https://codeload.github.com/ocornut/imgui/zip/refs/tags/v1.93.0-docking
+  URL_HASH SHA256=302ccb19cf6ff803ebc970b4f96d59c95dd3a32169453ad5c503cab67c057992
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(imgui)
+
+add_library(imgui STATIC
+  ${imgui_SOURCE_DIR}/imgui.cpp
+  ${imgui_SOURCE_DIR}/imgui_draw.cpp
+  ${imgui_SOURCE_DIR}/imgui_tables.cpp
+  ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+  ${imgui_SOURCE_DIR}/imgui_demo.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
+
+target_include_directories(imgui PUBLIC
+  ${imgui_SOURCE_DIR}
+  ${imgui_SOURCE_DIR}/backends)
+
+# 后端要在 GLFW 窗口的上下文里提交绘制命令；
+# glfw 目标由 src/render 定义（src/CMakeLists 先配置 render 再配置 ui）。
+target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
+
+# 界面层：UiLayer 等实现放在 ui_layer.cpp，ImGui 及后端通过 imgui 目标传递。
+# urdf_core 用于读取 RobotModel；头文件里只做前置声明。
+add_library(urdf_ui STATIC ui_layer.cpp ui_layer.h)
+target_include_directories(urdf_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core)

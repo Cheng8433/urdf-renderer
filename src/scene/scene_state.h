@@ -3,7 +3,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace urdf_renderer::app
+namespace urdf_renderer::scene
 {
     // 运行期可变状态，与只读的 RobotModel 分开存放。
     // 只放当前确定要用的字段，后续随功能增加，不预建空框架。

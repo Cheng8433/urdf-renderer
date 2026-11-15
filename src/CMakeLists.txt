@@ -54,6 +54,7 @@ add_subdirectory(core)
 add_subdirectory(log)
 
 # 前端层：cli 只依赖 core/log（无 GPU 也能跑）；render 提供窗口/GL，ui 提供面板。
+add_subdirectory(scene)
 add_subdirectory(cli)
 add_subdirectory(render)
 add_subdirectory(ui)

@@ -15,6 +15,9 @@
 # 运行期日志（spdlog 滚动文件）
 /logs/
 
+# Dear ImGui 运行时保存的窗口布局
+/imgui.ini
+
 # FetchContent 依赖源码缓存（首次配置自动下载）
 /.deps/
 
