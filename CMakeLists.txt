@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(urdf-renderer LANGUAGES CXX)
+project(urdf-renderer VERSION 0.1.0 LANGUAGES CXX)
 
 # 依赖源码统一放仓库根的 .deps/（被 .gitignore 忽略，msvc/mingw 预设共用，不用每个 build 目录重下一份）
 set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.deps" CACHE PATH "FetchContent download root")

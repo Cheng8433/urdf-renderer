@@ -147,6 +147,8 @@ namespace urdf_renderer::core
         std::map<std::string, std::vector<std::string>> child_joint_names;
         std::string root_link;
 
+        // 访问器约定（与 std::map::find 一致）：
+        // - 查找已有对象用 const T*，返回 nullptr 表示不存在，不拷贝对象；
         const std::string &getName() const;
         const Link *getRootLink() const;
         const Link *getLink(const std::string &name) const;

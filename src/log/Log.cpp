@@ -1,7 +1,6 @@
 #include "Log.h"
 
 #include <spdlog/sinks/rotating_file_sink.h>
-#include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
 #include <chrono>
@@ -9,8 +8,33 @@
 #include <memory>
 #include <system_error>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace urdf_renderer
 {
+    unsigned int enableUtf8Console()
+    {
+#ifdef _WIN32
+        const UINT previous = GetConsoleOutputCP();
+        SetConsoleOutputCP(CP_UTF8);
+        return static_cast<unsigned int>(previous);
+#else
+        return 0;
+#endif
+    }
+
+    void restoreConsoleCodePage(unsigned int previous)
+    {
+#ifdef _WIN32
+        if (previous != 0)
+            SetConsoleOutputCP(previous);
+#else
+        (void)previous;
+#endif
+    }
+
     void initLogging()
     {
         // 重复调用时直接沿用已有 logger，避免 register_logger 抛异常
@@ -20,16 +44,13 @@ namespace urdf_renderer
             return;
         }
 
-        // 日志目录可能还不存在；建不出来也不影响控制台输出
         std::error_code ec;
         std::filesystem::create_directories("logs", ec);
 
-        auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
         auto file_sink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
             "logs/urdf-renderer.log", 5 * 1024 * 1024, 3);
 
-        auto logger = std::make_shared<spdlog::logger>(
-            "urdf-renderer", spdlog::sinks_init_list{console_sink, file_sink});
+        auto logger = std::make_shared<spdlog::logger>("urdf-renderer", file_sink);
         logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e %z] [%^%l%$] [t:%t] %v");
 
 #ifdef NDEBUG

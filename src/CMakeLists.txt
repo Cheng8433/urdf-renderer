@@ -1,5 +1,4 @@
 include(FetchContent)
-add_executable(urdf-renderer main.cpp)
 
 find_package(tinyxml2 CONFIG QUIET)
 
@@ -41,23 +40,21 @@ if(NOT TARGET spdlog::spdlog)
   message(FATAL_ERROR "spdlog::spdlog 目标不存在：系统包与 FetchContent 都失败了")
 endif()
 
-if(TARGET glm::glm)
-  target_link_libraries(urdf-renderer PRIVATE glm::glm)
-else()
+if(NOT TARGET glm::glm)
   message(FATAL_ERROR "glm::glm 目标不存在：系统包与 FetchContent 都失败了")
 endif()
 
-if(TARGET tinyxml2::tinyxml2)
-  target_link_libraries(urdf-renderer PRIVATE tinyxml2::tinyxml2)
-else()
+if(NOT TARGET tinyxml2::tinyxml2)
   message(FATAL_ERROR "tinyxml2::tinyxml2 目标不存在：系统包与 FetchContent 都失败了")
 endif()
 
-set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT urdf-renderer)
-
-target_include_directories(urdf-renderer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-
+# 库层：core 与 log 被两个可执行文件共用。
 add_subdirectory(core)
 add_subdirectory(log)
 
-target_link_libraries(urdf-renderer PRIVATE urdf_core urdf_log)
+# 前端层：cli 只依赖 core/log（无 GPU 也能跑）；gui 负责 GL/ImGui。
+add_subdirectory(cli)
+add_subdirectory(gui)
+
+# VS 双击/调试时默认启动 GUI。
+set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT urdf-renderer)
