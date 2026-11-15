@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
-project(urdf-renderer VERSION 0.1.0 LANGUAGES CXX)
+# C 语言供第三方 GLAD 的 gl.c 使用。
+project(urdf-renderer VERSION 0.1.0 LANGUAGES C CXX)
 
 # 依赖源码统一放仓库根的 .deps/（被 .gitignore 忽略，msvc/mingw 预设共用，不用每个 build 目录重下一份）
 set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.deps" CACHE PATH "FetchContent download root")
@@ -20,6 +21,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 enable_testing()
+
+# OpenGL::GL 是导入目标，作用域为当前目录及其子目录；
+find_package(OpenGL REQUIRED)
 
 add_subdirectory(src)
 add_subdirectory(test)
