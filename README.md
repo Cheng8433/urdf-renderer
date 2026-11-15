@@ -5,7 +5,7 @@
 > 西安电子科技大学 · 计算机科学与技术学院 · 本科毕业设计
 > 指导教师：李广鑫 副教授
 > 项目周期：2026-11-09 — 2027-05-21
-> 当前阶段：**M1 调研与选型**（2026-11-10），解析核心已提前落地，详见第 3 节
+> 当前阶段：**M2 解析器与数据模型**（提前于计划），模型、解析、校验与 CLI 已落地，详见第 3 节
 
 ---
 
@@ -23,10 +23,10 @@
 |---|-----------|-----------|--------|------|
 | 1 | 总结对比机器人描述格式 | 格式调研报告（URDF / SDF / MJCF / USD） | M1 | 初稿完成（`Agent/2026-11-02-task1-survey`） |
 | 2 | 分析 URDF 格式，重点分析 visual 与位姿矩阵 | 数据模型 + 位姿约定文档 | M1–M2 | 初稿完成（`Agent/2026-11-02-task2-analysis` + PLAN 6.3） |
-| 3 | 设计解析程序，得到可用数据结构 | `src/core`（model / parser / validate） | M2 | 进行中：模型、解析、校验已完成；CLI 与测试待补齐 |
+| 3 | 设计解析程序，得到可用数据结构 | `src/core`（model / parser / validate）+ `src/cli` | M2 | 基本完成：模型、解析、校验、CLI 与单元/集成测试已落地 |
 | 4 | 位姿矩阵 / 矩阵变换 + OpenGL 渲染 | 正向运动学 + `src/render` | M3 | 未开始 |
 | 5 | 旋转、光照、缩放等交互 | 轨道相机 + Blinn-Phong 光照 + ImGui 面板 | M4 | 未开始 |
-| 6 | 从简单到复杂的样例全面测试 | `test/` + `assets/samples/` + 测试报告 | M5 | 未开始 |
+| 6 | 从简单到复杂的样例全面测试 | `test/` + `assets/samples/` + 测试报告 | M5 | 提前起步：good/bad 样例库与 CLI 集成测试已建立 |
 | 7 | 论文撰写 | 第 2–6 章素材随里程碑产出 | M6 | 未开始 |
 
 ## 3. 功能清单（规划）
@@ -36,13 +36,14 @@
 - [x] 父子关系建树、循环引用与悬空引用检测、带行号的错误诊断
 - [ ] 位姿链计算：`origin(xyz, rpy)` 组合与正向运动学（FK）
 - [ ] mesh 加载：STL（binary/ascii）、OBJ；DAE 由 Assimp 兜底（M1 决策）
-- [x] `package://` / `file://` 路径解析与模型搜索根目录配置（解析器侧；CLI 参数待接入）
+- [x] `package://` / `file://` 路径解析与模型搜索根目录配置（解析器侧 + CLI `--package-root`）
 - [ ] Blinn-Phong 光照：环境光 + 方向光 + 点光源，参数可调
 - [ ] 轨道相机：左键旋转、右键/中键平移、滚轮缩放、双击聚焦
 - [ ] 关节滑块实时驱动模型（revolute / prismatic）
 - [ ] 显示开关：visual / collision 线框 / 坐标轴 / 地面网格 / 线框模式
 - [ ] 缺 mesh、材质缺失、几何非法等情况的降级渲染与提示
-- [ ] 无界面导出模式：`--dump-tree` 打印结构、`--screenshot` 批量截图（测试用）
+- [x] 无界面模式：`--validate` 校验、`--dump-tree` 打印结构、`--package-root` 搜索根目录
+- [ ] 截图导出：`--screenshot` 批量截图（测试用，待渲染接入）
 
 ## 4. 技术栈（计划，M1 门禁确认）
 
@@ -57,7 +58,7 @@
 | 纹理 | stb_image | |
 | 模型加载 | 自研 STL/OBJ 加载器；Assimp（可选） | DAE/纹理材质兜底 |
 | GUI | Dear ImGui（docking 分支） | 比 Qt 集成成本低 |
-| 测试 | GoogleTest（gtest + gtest_main） | 解析器与数学单元测试 |
+| 测试 | GoogleTest（gtest + gtest_main） | 单元测试 + CLI 集成测试（ctest） |
 | 平台 | Windows 10/11 x64 | 用户主力环境 |
 
 > **刻意自研的部分**（任务书第 4 条的核心）：`rpy → R` 的约定与实现、`T_world = T_parent · T_origin · M(q)` 变换链、法线矩阵、轨道相机矩阵、Blinn-Phong 着色器。
@@ -73,9 +74,10 @@ urdf-renderer/
 ├─ CMakePresets.json           # debug / release 与 mingw-* / msvc-* 预设
 ├─ README.md                   # 本文件（进版本库）
 ├─ .gitignore
-├─ scripts/                    # MSVC / 工具链环境脚本
+├─ scripts/                    # 工具链配置脚本（setup-msvc / setup-mingw）
 ├─ src/
-│  ├─ main.cpp                 # 入口（CLI 待接入）
+│  ├─ cli/                     # urdf-cli：无界面校验 / 结构导出入口
+│  ├─ gui/                     # urdf-renderer：OpenGL + ImGui 桌面入口
 │  ├─ log/                     # urdf_log：spdlog 封装
 │  ├─ core/                    # URDF 领域模型与解析（不含 GL / ImGui）
 │  │  ├─ diagnostic/           # Diagnostic、Severity
@@ -87,8 +89,10 @@ urdf-renderer/
 │  ├─ render/                  # 规划：OpenGL 封装
 │  ├─ app/                     # 规划：应用生命周期、场景组织
 │  └─ ui/                      # 规划：Dear ImGui 面板
-├─ test/unit/                  # 单元测试（GoogleTest / ctest）
-├─ assets/                     # 规划：shaders / samples
+├─ test/
+│  ├─ unit/                    # 单元测试（GoogleTest / ctest）
+│  └─ integration/             # CLI 集成测试（启动 urdf-cli 跑样例库）
+├─ assets/samples/             # 样例库（good / bad，CLI 集成测试使用）
 ├─ docs/                       # 任务书（本地）+ PLAN.md
 └─ Agent/                      # Agent 过程性产出（本地目录）
 ```
@@ -99,16 +103,18 @@ urdf-renderer/
 
 ### 6.1 首次配置（每台机器一次，或 VS 升级后重跑）
 
+两套工具链各有一个配置脚本，都会把本机路径合并写入 `CMakeUserPresets.json`（本机专属，已被 gitignore），按需运行其一或都运行：
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-msvc.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-mingw.ps1
 ```
 
-脚本做四件事：
+脚本只负责生成构建预设，**不改变当前终端的环境变量**。每个脚本做三件事：
 
-1. 从注册表、`VSINSTALLDIR` 或常见路径找到 VS（可用 `-VsPath "..."` 指定）；
-2. 执行 `vcvars64.bat` 抓取 `INCLUDE` / `LIB` / `PATH`；
-3. 找到 MSYS2 的 `mingw64\bin`（可用 `-MingwBin "..."` 指定）；
-4. 生成 `CMakeUserPresets.json`（本机专属，已被 gitignore）。
+1. 找到工具链安装位置（可用 `-VsPath` / `-MingwBin` 指定）；
+2. 记录编译器路径与所需环境（MSVC 通过 `vcvars64.bat` 抓取 `INCLUDE` / `LIB` / `PATH`，MinGW 只记录 `mingw64\bin`）；
+3. 合并写入 `CMakeUserPresets.json`，保留另一套工具链的预设。
 
 ### 6.2 选择工具链
 
@@ -129,19 +135,18 @@ cmake --build --preset mingw-debug
 ctest --test-dir build\mingw-debug --output-on-failure
 ```
 
-想在**当前终端**直接敲 `cl` 或 `g++` 时，用点号导入切换脚本（否则只改子进程）：
+预设已把编译器路径与环境变量写进 `CMakeUserPresets.json`，`cmake --preset ...` 直接可用。若想在**当前终端**里直接敲 `cl` / `g++`，请使用工具链自带的方式，本项目不代管终端环境：
 
-```powershell
-. .\scripts\use-toolchain.ps1 -Toolchain msvc    # 设置 INCLUDE/LIB/PATH
-. .\scripts\use-toolchain.ps1 -Toolchain mingw   # 清掉 INCLUDE/LIB，PATH 前置 mingw64\bin
-```
+- MSVC：运行 `vcvars64.bat`，或从「x64 Native Tools Command Prompt」启动终端；
+- MinGW：使用 MSYS2 的 MinGW 终端，或手动把 `mingw64\bin` 加入 `PATH`。
 
 MinGW 不需要 `INCLUDE`/`LIB`（头文件按安装目录相对查找）；MSVC 缺了它们会报 `C1034: iostream: 不包括路径集`，这是两套环境最容易混淆的地方。
 
-运行主程序：
+运行程序（两个可执行文件共用 `urdf_core` / `urdf_log`）：
 
 ```powershell
-.\build\msvc-debug\src\urdf-renderer.exe
+.\build\msvc-debug\src\gui\urdf-renderer.exe   # 桌面 GUI（渲染待接入）
+.\build\msvc-debug\src\cli\urdf-cli.exe        # 无界面 CLI（--validate / --dump-tree / --help / --version）
 ```
 
 ### 6.3 VS Code
@@ -151,9 +156,9 @@ MinGW 不需要 `INCLUDE`/`LIB`（头文件按安装目录相对查找）；MSVC
 ### 6.4 约定
 
 - `CMakePresets.json` 只放可移植配置（Ninja、Debug/Release、`build/<preset>`），可提交、可分享。
-- 本机专属的编译器路径与 `INCLUDE`/`LIB`/`PATH` 在 `CMakeUserPresets.json`，不提交；换机器或升级 VS 后重跑脚本即可。
+- 本机专属的编译器路径与 `INCLUDE`/`LIB`/`PATH` 在 `CMakeUserPresets.json`，不提交；换机器或升级工具链后重跑对应脚本即可。
 - 想用 PATH 里的其它编译器（如 MinGW），直接用 `debug` / `release` 预设。
-- 脚本找不到 VS 时会明确报错并提示 `-VsPath` 用法；MSVC 环境缺失时 CMake 会给出警告，而不是让人对着 C1034 发愣。
+- `setup-msvc.ps1` / `setup-mingw.ps1` 找不到工具链时会明确报错并提示 `-VsPath` / `-MingwBin` 用法。
 
 ## 7. 文档
 
