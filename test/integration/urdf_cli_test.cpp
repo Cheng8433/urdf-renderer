@@ -1,7 +1,7 @@
-// urdf-cli 集成测试：直接运行已构建的 CLI 可执行文件，验证样例库的端到端行为。
+// urdfc 集成测试：直接运行已构建的 CLI 可执行文件，验证样例库的端到端行为。
 //
 // 路径由 CMake 生成的头文件注入（见 test/integration/CMakeLists.txt）：
-//   URDF_CLI_EXE_PATH  urdf-cli 可执行文件绝对路径
+//   URDF_CLI_EXE_PATH  urdfc 可执行文件绝对路径
 //   URDF_SAMPLES_DIR   assets/samples 绝对路径
 //
 // 断言只使用 ASCII 标记（[Error] / robot: / root:），避免受控制台编码影响。
@@ -58,7 +58,7 @@ CliResult runCli(const std::vector<std::string> &args)
 #endif
     if (pipe == nullptr)
     {
-        return {-1, "无法启动 urdf-cli: " + command};
+        return {-1, "无法启动 urdfc: " + command};
     }
 
     std::string output;

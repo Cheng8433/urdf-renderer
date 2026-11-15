@@ -36,12 +36,12 @@ namespace
     }
 
     void printHelp(){
-        std::cout << "使用urdf-cli --help 查看使用说明\n";
+        std::cout << "使用urdfc --help 查看使用说明\n";
     }
     void printHelpMessage()
     {
         std::cout << "用法:\n"
-                     "  urdf-cli [--package-root <dir>]... <command> <file.urdf> [more.urdf ...]\n"
+                     "  urdfc [--package-root <dir>]... <command> <file.urdf> [more.urdf ...]\n"
                      "\n"
                      "命令:\n"
                      "  --validate             校验 URDF：结构、引用、重名、数值；存在 Error 时退出码为 1\n"
@@ -53,9 +53,9 @@ namespace
                      "  --package-root <dir>   追加 package:// 的搜索根目录，可重复\n"
                      "\n"
                      "示例:\n"
-                     "  urdf-cli --validate robot.urdf\n"
-                     "  urdf-cli --dump-tree robot.urdf arm.urdf\n"
-                     "  urdf-cli --validate --package-root assets/robot robot.urdf\n"
+                     "  urdfc --validate robot.urdf\n"
+                     "  urdfc --dump-tree robot.urdf arm.urdf\n"
+                     "  urdfc --validate --package-root assets/robot robot.urdf\n"
                      "\n"
                      "退出码:\n"
                      "  0 成功    1 校验发现问题    3 用法错误    4 其他错误\n";
@@ -127,7 +127,7 @@ namespace
 
     void LogVersionMessage()
     {
-        spdlog::info("urdf-cli version: {} build_date: {}", URDF_RENDERER_VERSION,
+        spdlog::info("urdfc version: {} build_date: {}", URDF_RENDERER_VERSION,
                      URDF_RENDERER_BUILD_DATE);
     }
 
@@ -205,7 +205,7 @@ int main(int argc, char *argv[])
 
     if (argc == 1)
     {
-        std::cout << "urdf-cli 需要至少一个命令\n";
+        std::cout << "urdfc 需要至少一个命令\n";
         printHelp();
         return finish(ExitCode::UsageError);
     }
@@ -279,7 +279,7 @@ int main(int argc, char *argv[])
 
     if (!has_command)
     {
-        std::cout << "urdf-cli 需要一个命令\n";
+        std::cout << "urdfc 需要一个命令\n";
         printHelp();
         return finish(ExitCode::UsageError);
     }
@@ -292,13 +292,13 @@ int main(int argc, char *argv[])
     }
     if (command == "--version")
     {
-        std::cout << "urdf-cli " << URDF_RENDERER_VERSION << " (build " << URDF_RENDERER_BUILD_DATE
+        std::cout << "urdfc " << URDF_RENDERER_VERSION << " (build " << URDF_RENDERER_BUILD_DATE
                   << ")\n";
         return finish(ExitCode::Success);
     }
     if (files.empty())
     {
-        std::cout << "urdf-cli 需要一个文件路径\n";
+        std::cout << "urdfc 需要一个文件路径\n";
         printHelp();
         return finish(ExitCode::UsageError);
     }
