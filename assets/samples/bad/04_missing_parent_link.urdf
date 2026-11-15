@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- 坏样例：joint 的 parent 指向不存在的 link。 -->
+<robot name="bad_missing_parent_link">
+  <link name="child_link"/>
+  <joint name="j" type="fixed">
+    <parent link="ghost_link"/>
+    <child link="child_link"/>
+  </joint>
+</robot>

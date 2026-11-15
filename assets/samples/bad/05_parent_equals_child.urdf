@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- 坏样例：joint 的 parent 与 child 是同一个 link（自环）。 -->
+<robot name="bad_parent_equals_child">
+  <link name="base_link"/>
+  <joint name="j" type="fixed">
+    <parent link="base_link"/>
+    <child link="base_link"/>
+  </joint>
+</robot>

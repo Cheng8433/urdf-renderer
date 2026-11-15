@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<!-- 坏样例：两个互不相连的 link，没有唯一根。 -->
+<robot name="bad_two_roots">
+  <link name="link_a"/>
+  <link name="link_b"/>
+</robot>

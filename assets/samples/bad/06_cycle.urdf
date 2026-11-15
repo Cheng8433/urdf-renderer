@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!-- 坏样例：两个 joint 构成环 link_a → link_b → link_a。 -->
+<robot name="bad_cycle">
+  <link name="link_a"/>
+  <link name="link_b"/>
+
+  <joint name="ab" type="revolute">
+    <parent link="link_a"/>
+    <child link="link_b"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1" upper="1" effort="1" velocity="1"/>
+  </joint>
+
+  <joint name="ba" type="revolute">
+    <parent link="link_b"/>
+    <child link="link_a"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1" upper="1" effort="1" velocity="1"/>
+  </joint>
+</robot>

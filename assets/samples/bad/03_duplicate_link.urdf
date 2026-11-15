@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<!-- 坏样例：同名 link 重复定义。 -->
+<robot name="bad_duplicate_link">
+  <link name="base_link"/>
+  <link name="base_link"/>
+</robot>

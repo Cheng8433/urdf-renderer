@@ -14,3 +14,5 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(googletest)
 
 add_subdirectory(unit)
+# CLI 集成测试：启动 urdf-cli 跑 assets/samples（CLI 不依赖 GL，可在 CI 跑）。
+add_subdirectory(integration)

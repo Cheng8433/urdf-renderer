@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!-- 坏样例：sphere 半径为负，几何参数校验应拒绝。 -->
+<robot name="bad_negative_sphere_radius">
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <sphere radius="-1.0"/>
+      </geometry>
+    </visual>
+  </link>
+</robot>

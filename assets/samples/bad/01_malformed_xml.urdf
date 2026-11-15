@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<!-- 坏样例：link 未闭合，XML 语法错误，应带行号报错。 -->
+<robot name="bad_malformed_xml">
+  <link name="base_link">
+</robot>
