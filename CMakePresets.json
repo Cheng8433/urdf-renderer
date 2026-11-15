@@ -18,7 +18,7 @@
     {
       "name": "debug",
       "displayName": "Ninja 默认编译器 (Debug)",
-      "description": "使用 PATH 中可用的编译器；需要 MSVC 时请改用 msvc-debug（先运行 scripts/setup-msvc.ps1）",
+      "description": "使用 PATH 中可用的编译器；MSVC 用 msvc-debug（scripts/setup-msvc.ps1），MinGW 用 mingw-debug（scripts/setup-mingw.ps1）",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
@@ -27,7 +27,7 @@
     {
       "name": "release",
       "displayName": "Ninja 默认编译器 (Release)",
-      "description": "使用 PATH 中可用的编译器；需要 MSVC 时请改用 msvc-release（先运行 scripts/setup-msvc.ps1）",
+      "description": "使用 PATH 中可用的编译器；MSVC 用 msvc-release（scripts/setup-msvc.ps1），MinGW 用 mingw-release（scripts/setup-mingw.ps1）",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"

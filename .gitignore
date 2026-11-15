@@ -6,7 +6,7 @@
 # Agent 过程产出（调研笔记、草稿、日志、临时脚本）
 /Agent
 
-# 本机预设编译环境（由 scripts/setup-msvc.ps1 生成）
+# 本机预设编译环境（由 scripts/setup-msvc.ps1 / setup-mingw.ps1 生成）
 /CMakeUserPresets.json
 
 # 构建产物
