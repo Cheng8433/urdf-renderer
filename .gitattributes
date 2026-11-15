@@ -1,0 +1,2 @@
+# 文本文件统一 LF：不受 core.autocrlf 与本机编辑器影响
+* text=auto eol=lf
