@@ -1,6 +1,9 @@
 #pragma once
+#include <filesystem>
+#include <optional>
 
 struct GLFWwindow;
+struct ImGuiContext;
 
 namespace urdf_renderer::core
 {
@@ -35,7 +38,11 @@ namespace urdf_renderer::ui
 
         void endFrame();
 
+        std::optional<std::filesystem::path> takeUrdfRequest();
+
     private:
-        GLFWwindow *window_{nullptr}; // 非拥有指针，仅用于初始化 ImGui 后端
+        GLFWwindow *window_{nullptr};        // 非拥有指针，仅用于初始化 ImGui 后端
+        ImGuiContext *context_{nullptr};     // 拥有：CreateContext 创建，DestroyContext 释放
+        std::optional<std::filesystem::path> pendingUrdf_;
     };
 }

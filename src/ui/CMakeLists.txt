@@ -8,6 +8,16 @@ FetchContent_Declare(imgui
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(imgui)
 
+# nativefiledialog-extended v1.4.1：跨平台原生文件对话框封装，提供 CMake 目标 nfd。
+FetchContent_Declare(nativefiledialog_extended
+  URL https://codeload.github.com/btzy/nativefiledialog-extended/tar.gz/refs/tags/v1.4.1
+  URL_HASH SHA256=4a01eafa921169f009f3e83bea8e287d9e5d0b94ca9064cf7f0a546652d7c884
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+set(NFD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(nativefiledialog_extended)
+
+
 add_library(imgui STATIC
   ${imgui_SOURCE_DIR}/imgui.cpp
   ${imgui_SOURCE_DIR}/imgui_draw.cpp
@@ -29,4 +39,4 @@ target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 # urdf_core 用于读取 RobotModel；头文件里只做前置声明。
 add_library(urdf_ui STATIC ui_layer.cpp ui_layer.h)
 target_include_directories(urdf_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core)
+target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core nfd)
