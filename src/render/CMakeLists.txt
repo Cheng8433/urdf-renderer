@@ -18,7 +18,8 @@ target_include_directories(glad PUBLIC ${CMAKE_SOURCE_DIR}/third_party/glad/incl
 
 add_library(urdf_render STATIC
   window.h window.cpp
-  render.h render.cpp)
+  render.h render.cpp
+  urdf_example.h)
 
 target_include_directories(urdf_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

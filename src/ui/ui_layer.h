@@ -40,9 +40,13 @@ namespace urdf_renderer::ui
 
         std::optional<std::filesystem::path> takeUrdfRequest();
 
+        // 用户在界面里请求退出；由 App 消费并决定如何执行（走 Window 的统一关闭路径）。
+        bool takeCloseRequest();
+
     private:
         GLFWwindow *window_{nullptr};        // 非拥有指针，仅用于初始化 ImGui 后端
         ImGuiContext *context_{nullptr};     // 拥有：CreateContext 创建，DestroyContext 释放
         std::optional<std::filesystem::path> pendingUrdf_;
+        bool closeRequested_{false};         // UI 只记录意图，不直接操作窗口
     };
 }

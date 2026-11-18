@@ -1,13 +1,16 @@
 #include "render.h"
 #include "kinematics/Transform.h"
+#include "urdf_example.h"
 // GLAD 必须先于 GLFW，并禁用 GLFW 自带 GL 头，避免与加载器冲突。
 #define GLFW_INCLUDE_NONE
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <cmath>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace urdf_renderer::render
 {
@@ -15,6 +18,17 @@ namespace urdf_renderer::render
     {
         // 深色背景，后续可挪到 SceneState 的显示设置里。
         constexpr float kClearColor[4] = {0.09f, 0.10f, 0.12f, 1.0f};
+
+        constexpr float kPi = 3.14159265358979323846f;
+        constexpr float kHalfHeight = 0.5f; // 单位圆柱的 z 半高
+
+        // 顶点格式统一为 position(3) + normal(3)，与 uploadMesh 的步长一致。
+        void appendVertex(std::vector<float> &vertices, const glm::vec3 &position,
+                          const glm::vec3 &normal)
+        {
+            vertices.insert(vertices.end(), {position.x, position.y, position.z,
+                                             normal.x, normal.y, normal.z});
+        }
 
         // 着色器源码
         const char *kVertexShader = R"(
@@ -46,6 +60,70 @@ namespace urdf_renderer::render
                 frag_color = u_color;
             }
          )";
+
+        // 背景网格：quad 只提供世界坐标，线条完全由片元着色器按 xy 生成。
+        const char *kGridVertexShader = R"(
+            #version 330 core
+            layout(location = 0) in vec3 a_position;
+
+            uniform mat4 u_model;
+            uniform mat4 u_view;
+            uniform mat4 u_projection;
+
+            out vec3 v_world_pos;
+
+            void main()
+            {
+                vec4 world = u_model * vec4(a_position, 1.0);
+                v_world_pos = world.xyz;
+                gl_Position = u_projection * u_view * world;
+            }
+            )";
+
+        const char *kGridFragmentShader = R"(
+            #version 330 core
+            in vec3 v_world_pos;
+
+            uniform vec3 u_camera_pos;      // 相机世界坐标
+            uniform vec3 u_color_bg;        // 地面基色，与清屏色一致
+            uniform vec3 u_color_fine;      // 细线颜色
+            uniform vec3 u_color_coarse;    // 粗线颜色
+            uniform float u_fade_start;     // 开始淡出的水平距离
+            uniform float u_fade_end;       // 完全淡出的水平距离
+
+            out vec4 frag_color;
+
+            // 用导数归一化到像素尺度，线宽在远处也不会糊成一片。
+            float gridLine(vec2 xy, float spacing, float thickness)
+            {
+                vec2 coord = xy / spacing;
+                vec2 deriv = max(fwidth(coord), vec2(1e-5)); // 防 0
+                vec2 dist = abs(fract(coord - 0.5) - 0.5) / deriv;
+                float nearest = min(dist.x, dist.y);
+                return 1.0 - smoothstep(0.0, thickness, nearest);
+            }
+
+            void main()
+            {
+                // 到相机的水平距离：远处淡出，避免地平线附近摩尔纹。
+                float d = length(v_world_pos.xy - u_camera_pos.xy);
+                float fade = 1.0 - smoothstep(u_fade_start, u_fade_end, d);
+                if (fade <= 0.0)
+                    discard; // 完全淡出的地方直接丢弃，省片元
+
+                // 两种间距叠加：1m 细线、10m 粗线。
+                float fine = gridLine(v_world_pos.xy, 1.0, 1.0);
+                float coarse = gridLine(v_world_pos.xy, 10.0, 1.5);
+
+                vec3 color = u_color_bg;
+                color = mix(color, u_color_fine, fine * 0.35);
+                color = mix(color, u_color_coarse, coarse);
+
+                // 远处回到清屏色，quad 边界自然消失。
+                frag_color = vec4(mix(u_color_bg, color, fade), 1.0);
+            }
+            )";
+         
         // 编译/连接helper
         unsigned int compileShader(unsigned int type, const char *source)
         {
@@ -92,232 +170,6 @@ namespace urdf_renderer::render
             }
             return program;
         }
-
-        // 测试例子
-        const float kCubeVertices[] = {
-            // -Z 面
-            -0.5f,
-            -0.5f,
-            -0.5f,
-            0.0f,
-            0.0f,
-            -1.0f,
-            0.5f,
-            -0.5f,
-            -0.5f,
-            0.0f,
-            0.0f,
-            -1.0f,
-            0.5f,
-            0.5f,
-            -0.5f,
-            0.0f,
-            0.0f,
-            -1.0f,
-            0.5f,
-            0.5f,
-            -0.5f,
-            0.0f,
-            0.0f,
-            -1.0f,
-            -0.5f,
-            0.5f,
-            -0.5f,
-            0.0f,
-            0.0f,
-            -1.0f,
-            -0.5f,
-            -0.5f,
-            -0.5f,
-            0.0f,
-            0.0f,
-            -1.0f,
-            // +Z 面
-            -0.5f,
-            -0.5f,
-            0.5f,
-            0.0f,
-            0.0f,
-            1.0f,
-            0.5f,
-            -0.5f,
-            0.5f,
-            0.0f,
-            0.0f,
-            1.0f,
-            0.5f,
-            0.5f,
-            0.5f,
-            0.0f,
-            0.0f,
-            1.0f,
-            0.5f,
-            0.5f,
-            0.5f,
-            0.0f,
-            0.0f,
-            1.0f,
-            -0.5f,
-            0.5f,
-            0.5f,
-            0.0f,
-            0.0f,
-            1.0f,
-            -0.5f,
-            -0.5f,
-            0.5f,
-            0.0f,
-            0.0f,
-            1.0f,
-            // -X 面
-            -0.5f,
-            0.5f,
-            0.5f,
-            -1.0f,
-            0.0f,
-            0.0f,
-            -0.5f,
-            0.5f,
-            -0.5f,
-            -1.0f,
-            0.0f,
-            0.0f,
-            -0.5f,
-            -0.5f,
-            -0.5f,
-            -1.0f,
-            0.0f,
-            0.0f,
-            -0.5f,
-            -0.5f,
-            -0.5f,
-            -1.0f,
-            0.0f,
-            0.0f,
-            -0.5f,
-            -0.5f,
-            0.5f,
-            -1.0f,
-            0.0f,
-            0.0f,
-            -0.5f,
-            0.5f,
-            0.5f,
-            -1.0f,
-            0.0f,
-            0.0f,
-            // +X 面
-            0.5f,
-            0.5f,
-            0.5f,
-            1.0f,
-            0.0f,
-            0.0f,
-            0.5f,
-            0.5f,
-            -0.5f,
-            1.0f,
-            0.0f,
-            0.0f,
-            0.5f,
-            -0.5f,
-            -0.5f,
-            1.0f,
-            0.0f,
-            0.0f,
-            0.5f,
-            -0.5f,
-            -0.5f,
-            1.0f,
-            0.0f,
-            0.0f,
-            0.5f,
-            -0.5f,
-            0.5f,
-            1.0f,
-            0.0f,
-            0.0f,
-            0.5f,
-            0.5f,
-            0.5f,
-            1.0f,
-            0.0f,
-            0.0f,
-            // -Y 面
-            -0.5f,
-            -0.5f,
-            -0.5f,
-            0.0f,
-            -1.0f,
-            0.0f,
-            0.5f,
-            -0.5f,
-            -0.5f,
-            0.0f,
-            -1.0f,
-            0.0f,
-            0.5f,
-            -0.5f,
-            0.5f,
-            0.0f,
-            -1.0f,
-            0.0f,
-            0.5f,
-            -0.5f,
-            0.5f,
-            0.0f,
-            -1.0f,
-            0.0f,
-            -0.5f,
-            -0.5f,
-            0.5f,
-            0.0f,
-            -1.0f,
-            0.0f,
-            -0.5f,
-            -0.5f,
-            -0.5f,
-            0.0f,
-            -1.0f,
-            0.0f,
-            // +Y 面
-            -0.5f,
-            0.5f,
-            -0.5f,
-            0.0f,
-            1.0f,
-            0.0f,
-            0.5f,
-            0.5f,
-            -0.5f,
-            0.0f,
-            1.0f,
-            0.0f,
-            0.5f,
-            0.5f,
-            0.5f,
-            0.0f,
-            1.0f,
-            0.0f,
-            0.5f,
-            0.5f,
-            0.5f,
-            0.0f,
-            1.0f,
-            0.0f,
-            -0.5f,
-            0.5f,
-            0.5f,
-            0.0f,
-            1.0f,
-            0.0f,
-            -0.5f,
-            0.5f,
-            -0.5f,
-            0.0f,
-            1.0f,
-            0.0f,
-        };
     }
 
     Renderer::Renderer()
@@ -333,17 +185,30 @@ namespace urdf_renderer::render
         glFrontFace(GL_CCW);
 
         createShaderProgram();
+        createGridShaderProgram();
         createBoxMesh();
+        createSphereMesh();
+        createCylinderMesh();
+        createGridMesh();
     }
 
     Renderer::~Renderer()
     {
-        if (vbo_)
-            glDeleteBuffers(1, &vbo_);
-        if (vao_)
-            glDeleteVertexArrays(1, &vao_);
+        auto destroy = [](MeshBuffers &mesh)
+        {
+            if (mesh.vbo)
+                glDeleteBuffers(1, &mesh.vbo);
+            if (mesh.vao)
+                glDeleteVertexArrays(1, &mesh.vao);
+        };
+        destroy(boxMesh_);
+        destroy(sphereMesh_);
+        destroy(cylinderMesh_);
+        destroy(gridMesh_);
         if (program_)
             glDeleteProgram(program_);
+        if (gridProgram_)
+            glDeleteProgram(gridProgram_);
     }
 
     void Renderer::createShaderProgram()
@@ -355,14 +220,30 @@ namespace urdf_renderer::render
         uColor_ = glGetUniformLocation(program_, "u_color");
     }
 
-    void Renderer::createBoxMesh()
+    void Renderer::createGridShaderProgram()
     {
-        glGenVertexArrays(1, &vao_);
-        glGenBuffers(1, &vbo_);
-        glBindVertexArray(vao_);
+        gridProgram_ = linkProgram(kGridVertexShader, kGridFragmentShader);
+        gModel_ = glGetUniformLocation(gridProgram_, "u_model");
+        gView_ = glGetUniformLocation(gridProgram_, "u_view");
+        gProjection_ = glGetUniformLocation(gridProgram_, "u_projection");
+        gCameraPos_ = glGetUniformLocation(gridProgram_, "u_camera_pos");
+        gColorBg_ = glGetUniformLocation(gridProgram_, "u_color_bg");
+        gColorFine_ = glGetUniformLocation(gridProgram_, "u_color_fine");
+        gColorCoarse_ = glGetUniformLocation(gridProgram_, "u_color_coarse");
+        gFadeStart_ = glGetUniformLocation(gridProgram_, "u_fade_start");
+        gFadeEnd_ = glGetUniformLocation(gridProgram_, "u_fade_end");
+    }
 
-        glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(kCubeVertices), kCubeVertices, GL_STATIC_DRAW);
+    void Renderer::uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh)
+    {
+        glGenVertexArrays(1, &mesh.vao);
+        glGenBuffers(1, &mesh.vbo);
+        glBindVertexArray(mesh.vao);
+
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+        glBufferData(GL_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                     vertices.data(), GL_STATIC_DRAW);
 
         // 每个顶点 6 个 float：position(3) + normal(3)
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
@@ -372,7 +253,163 @@ namespace urdf_renderer::render
         glEnableVertexAttribArray(1);
 
         glBindVertexArray(0);
+        mesh.vertexCount = static_cast<int>(vertices.size() / 6);
     }
+
+    void Renderer::createBoxMesh()
+    {
+        const std::vector<float> vertices(
+            kCubeVertices, kCubeVertices + sizeof(kCubeVertices) / sizeof(kCubeVertices[0]));
+        uploadMesh(vertices, boxMesh_);
+    }
+
+    void Renderer::createSphereMesh()
+    {
+        constexpr int kStacks = 16; // 纬度分段：θ 从 0（+Z 极点）到 π（-Z 极点）
+        constexpr int kSlices = 32; // 经度分段：φ 绕 Z 一周
+
+        std::vector<float> vertices;
+        vertices.reserve(kStacks * kSlices * 6 * 6);
+
+        auto position = [](float theta, float phi)
+        {
+            return glm::vec3(std::sin(theta) * std::cos(phi),
+                             std::sin(theta) * std::sin(phi),
+                             std::cos(theta));
+        };
+
+        for (int i = 0; i < kStacks; ++i)
+        {
+            const float theta0 = kPi * static_cast<float>(i) / kStacks;
+            const float theta1 = kPi * static_cast<float>(i + 1) / kStacks;
+            for (int j = 0; j < kSlices; ++j)
+            {
+                const float phi0 = 2.0f * kPi * static_cast<float>(j) / kSlices;
+                const float phi1 = 2.0f * kPi * static_cast<float>(j + 1) / kSlices;
+
+                const glm::vec3 a = position(theta0, phi0);
+                const glm::vec3 b = position(theta1, phi0);
+                const glm::vec3 c = position(theta1, phi1);
+                const glm::vec3 d = position(theta0, phi1);
+
+                // 单位球上位置即法线；这个顶点顺序从球外看是逆时针。
+                appendVertex(vertices, a, a);
+                appendVertex(vertices, b, b);
+                appendVertex(vertices, c, c);
+                appendVertex(vertices, a, a);
+                appendVertex(vertices, c, c);
+                appendVertex(vertices, d, d);
+            }
+        }
+
+        uploadMesh(vertices, sphereMesh_);
+    }
+
+    void Renderer::createCylinderMesh()
+    {
+        constexpr int kSegments = 32;
+
+        std::vector<float> vertices;
+        vertices.reserve(kSegments * 12 * 6); // 每段：侧面 6 + 两个盖各 3
+
+        auto ring = [](float phi)
+        {
+            return glm::vec3(std::cos(phi), std::sin(phi), 0.0f);
+        };
+
+        for (int j = 0; j < kSegments; ++j)
+        {
+            const float phi0 = 2.0f * kPi * static_cast<float>(j) / kSegments;
+            const float phi1 = 2.0f * kPi * static_cast<float>(j + 1) / kSegments;
+
+            const glm::vec3 n0 = ring(phi0); // 侧面法线沿径向
+            const glm::vec3 n1 = ring(phi1);
+            const glm::vec3 b0(n0.x, n0.y, -kHalfHeight);
+            const glm::vec3 b1(n1.x, n1.y, -kHalfHeight);
+            const glm::vec3 t0(n0.x, n0.y, kHalfHeight);
+            const glm::vec3 t1(n1.x, n1.y, kHalfHeight);
+
+            // 侧面：b0 → b1 → t1 → t0，从圆柱外看是逆时针。
+            appendVertex(vertices, b0, n0);
+            appendVertex(vertices, b1, n1);
+            appendVertex(vertices, t1, n1);
+            appendVertex(vertices, b0, n0);
+            appendVertex(vertices, t1, n1);
+            appendVertex(vertices, t0, n0);
+
+            // 底面法线 -Z：中心 → 下一段 → 当前段。
+            appendVertex(vertices, glm::vec3(0.0f, 0.0f, -kHalfHeight), glm::vec3(0.0f, 0.0f, -1.0f));
+            appendVertex(vertices, b1, glm::vec3(0.0f, 0.0f, -1.0f));
+            appendVertex(vertices, b0, glm::vec3(0.0f, 0.0f, -1.0f));
+
+            // 顶面法线 +Z：中心 → 当前段 → 下一段。
+            appendVertex(vertices, glm::vec3(0.0f, 0.0f, kHalfHeight), glm::vec3(0.0f, 0.0f, 1.0f));
+            appendVertex(vertices, t0, glm::vec3(0.0f, 0.0f, 1.0f));
+            appendVertex(vertices, t1, glm::vec3(0.0f, 0.0f, 1.0f));
+        }
+
+        uploadMesh(vertices, cylinderMesh_);
+    }
+
+    void Renderer::createMesh()
+    {
+        // 暂无实现：URDF 的 <mesh> 只给出文件名，需要先加载 OBJ/STL 等文件、
+        // 生成法线并按文件缓存 GPU 资源，属于下一步工作；draw() 目前跳过 Mesh。
+    }
+
+    // 生成背景网格：复用 6 float/顶点的布局，法线对网格着色器没有意义，占位即可。
+    void Renderer::createGridMesh()
+    {
+        constexpr float kHalf = 100.0f; // ±100m
+        const glm::vec3 up(0.0f, 0.0f, 1.0f);
+
+        const glm::vec3 a(-kHalf, -kHalf, 0.0f);
+        const glm::vec3 b(kHalf, -kHalf, 0.0f);
+        const glm::vec3 c(kHalf, kHalf, 0.0f);
+        const glm::vec3 d(-kHalf, kHalf, 0.0f);
+
+        std::vector<float> vertices;
+        vertices.reserve(6 * 6);
+
+        // 两个三角形，从 +Z 方向看逆时针，与背面剔除设置一致。
+        appendVertex(vertices, a, up);
+        appendVertex(vertices, b, up);
+        appendVertex(vertices, c, up);
+        appendVertex(vertices, a, up);
+        appendVertex(vertices, c, up);
+        appendVertex(vertices, d, up);
+
+        uploadMesh(vertices, gridMesh_);
+    }
+
+    void Renderer::drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
+                            const glm::vec3 &camera_pos)
+    {
+        glUseProgram(gridProgram_);
+
+        const glm::mat4 identity(1.0f); // 地面就是世界坐标下的 z=0 平面
+        glUniformMatrix4fv(gModel_, 1, GL_FALSE, glm::value_ptr(identity));
+        glUniformMatrix4fv(gView_, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(gProjection_, 1, GL_FALSE, glm::value_ptr(projection));
+        glUniform3f(gCameraPos_, camera_pos.x, camera_pos.y, camera_pos.z);
+        glUniform3f(gColorBg_, kClearColor[0], kClearColor[1], kClearColor[2]);
+        glUniform3f(gColorFine_, 0.32f, 0.34f, 0.38f);
+        glUniform3f(gColorCoarse_, 0.48f, 0.51f, 0.56f);
+        glUniform1f(gFadeStart_, 15.0f);
+        glUniform1f(gFadeEnd_, 40.0f);
+
+        // 与实体共面（比如底座贴地）时让网格略微后退，避免 z-fighting。
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.0f, 1.0f);
+
+        glBindVertexArray(gridMesh_.vao);
+        glDrawArrays(GL_TRIANGLES, 0, gridMesh_.vertexCount);
+        glBindVertexArray(0);
+
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glUseProgram(program_); // 交还给实体绘制
+    }
+
     void Renderer::draw(const core::RobotModel &model,
                         const scene::SceneState &state,
                         const std::unordered_map<std::string, glm::dmat4> &world_transforms)
@@ -389,20 +426,22 @@ namespace urdf_renderer::render
         const float aspect = height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.0f;
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        glUseProgram(program_);
-
         // URDF 是 Z-up；相机先固定，后面再做成可交互
+        const glm::vec3 eye(2.0f, -3.0f, 2.0f);
         const glm::mat4 view = glm::lookAt(
-            glm::vec3(2.0f, -3.0f, 2.0f), // eye
+            eye,
             glm::vec3(0.0f, 0.0f, 0.5f),  // target
             glm::vec3(0.0f, 0.0f, 1.0f)); // up
         const glm::mat4 projection = glm::perspective(
             glm::radians(45.0f), aspect, 0.01f, 100.0f);
 
+        // 先铺地面网格（内部会切到 gridProgram_ 再切回），再画机器人。
+        if (state.showGrid)
+            drawGrid(view, projection, eye);
+
+        glUseProgram(program_);
         glUniformMatrix4fv(uView_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(uProjection_, 1, GL_FALSE, glm::value_ptr(projection));
-
-        glBindVertexArray(vao_);
 
         if (state.showVisual)
         {
@@ -414,22 +453,52 @@ namespace urdf_renderer::render
 
                 for (const core::Visual &visual : link.visuals)
                 {
-                    if (core::getGeometryType(visual.geometry) != core::Geomtype::Box)
-                        continue; // sphere/cylinder/mesh 后续再补
-
-                    const auto &box = std::get<core::BoxGeometry>(visual.geometry.shape);
-
                     // T_world(link) · T_link->geometry
                     const glm::dmat4 T_geom =
                         it->second * core::kinematics::originToT(visual.origin);
-                    glm::mat4 model_mat(T_geom);                            // double → float
-                    model_mat = glm::scale(model_mat, glm::vec3(box.size)); // 单位立方体按 size 缩放
+                    glm::mat4 model_mat(T_geom); // double → float
 
+                    // 每种几何体都准备一份单位尺寸网格，这里只选网格与缩放。
+                    const MeshBuffers *mesh = nullptr;
+                    glm::vec3 scale(1.0f);
+
+                    switch (core::getGeometryType(visual.geometry))
+                    {
+                    case core::Geomtype::Box:
+                    {
+                        const auto &box = std::get<core::BoxGeometry>(visual.geometry.shape);
+                        mesh = &boxMesh_;
+                        scale = glm::vec3(box.size); // 单位立方体按三边尺寸缩放
+                        break;
+                    }
+                    case core::Geomtype::Sphere:
+                    {
+                        const auto &sphere = std::get<core::SphereGeometry>(visual.geometry.shape);
+                        mesh = &sphereMesh_;
+                        scale = glm::vec3(static_cast<float>(sphere.radius));
+                        break;
+                    }
+                    case core::Geomtype::Cylinder:
+                    {
+                        const auto &cylinder =
+                            std::get<core::CylinderGeometry>(visual.geometry.shape);
+                        mesh = &cylinderMesh_;
+                        scale = glm::vec3(static_cast<float>(cylinder.radius),
+                                          static_cast<float>(cylinder.radius),
+                                          static_cast<float>(cylinder.length));
+                        break;
+                    }
+                    case core::Geomtype::Mesh:
+                        continue; // TODO: <mesh> 需要网格文件加载
+                    }
+
+                    model_mat = glm::scale(model_mat, scale);
                     glUniformMatrix4fv(uModel_, 1, GL_FALSE, glm::value_ptr(model_mat));
                     const glm::vec4 color(visual.material.color.rgba);
                     glUniform4fv(uColor_, 1, glm::value_ptr(color));
 
-                    glDrawArrays(GL_TRIANGLES, 0, 36);
+                    glBindVertexArray(mesh->vao);
+                    glDrawArrays(GL_TRIANGLES, 0, mesh->vertexCount);
                 }
             }
         }

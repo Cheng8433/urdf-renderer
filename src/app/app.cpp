@@ -107,6 +107,11 @@ namespace urdf_renderer::app
             {
                 loadModel(*path);
             }
+            
+            if (uiLayer_.takeCloseRequest())
+            {
+                window_.requestClose();
+            }
 
             const std::unordered_map<std::string, glm::dmat4> world =
                 core::kinematics::computeWorldTransforms(model_, state_.jointPositions);

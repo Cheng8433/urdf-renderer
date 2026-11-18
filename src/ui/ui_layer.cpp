@@ -91,6 +91,13 @@ namespace urdf_renderer::ui
         pendingUrdf_.reset(); // move 后源 optional 仍 engaged，需要清空
         return path;
     }
+
+    bool UiLayer::takeCloseRequest()
+    {
+        const bool requested = closeRequested_;
+        closeRequested_ = false; // 读一次即清空，避免重复触发
+        return requested;
+    }
     void UiLayer::draw(const core::RobotModel &model, scene::SceneState &)
     {
         // 面板布局待实现：后续在这里按 ImGui::Begin/End 组织控件。
@@ -108,6 +115,10 @@ namespace urdf_renderer::ui
                 pendingUrdf_ = std::filesystem::path(outPath.get());
         }
 
+        if (ImGui::Button("退出渲染器"))
+        {
+            closeRequested_ = true;
+        }
         ImGui::End();
     }
 

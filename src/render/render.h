@@ -7,6 +7,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace urdf_renderer::render
 {
@@ -22,16 +23,49 @@ namespace urdf_renderer::render
                   const std::unordered_map<std::string, glm::dmat4> &world_transforms);
 
     private:
-        void createShaderProgram(); // 编译 + 链接 + 取 uniform 位置
-        void createBoxMesh();       // 建 VAO/VBO
+        // 一组网格的 GPU 资源；Box / Sphere / Cylinder 各持有一份单位尺寸网格。
+        struct MeshBuffers
+        {
+            unsigned int vao{0};
+            unsigned int vbo{0};
+            int vertexCount{0}; // 顶点数，供 glDrawArrays 使用
+        };
+
+        void createShaderProgram();     // 实体几何的着色器（编译 + 链接 + 取 uniform 位置）
+        void createGridShaderProgram(); // 背景网格的独立着色器
+        void createBoxMesh();           // 单位立方体：边长 1，中心在原点
+        void createSphereMesh();        // 单位球：半径 1，中心在原点
+        void createCylinderMesh();      // 单位圆柱：半径 1、高 1，轴向 Z
+        void createMesh();              // 预留：<mesh> 需要网格文件加载
+        void createGridMesh();          // z=0 的地面 quad，实际图案由片元着色器生成
+
+        // 顶点格式固定为 position(3) + normal(3)，上传后生成 VAO/VBO。
+        void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
+
+        // 网格与实体分开绘制：先铺地面，再画机器人，深度测试保证遮挡关系。
+        void drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
+                      const glm::vec3 &camera_pos);
 
         unsigned int program_{0};
-        unsigned int vao_{0};
-        unsigned int vbo_{0};
+        unsigned int gridProgram_{0};
+        MeshBuffers boxMesh_;
+        MeshBuffers sphereMesh_;
+        MeshBuffers cylinderMesh_;
+        MeshBuffers gridMesh_;
 
         int uModel_{-1};
         int uView_{-1};
         int uProjection_{-1};
         int uColor_{-1};
+
+        int gModel_{-1};
+        int gView_{-1};
+        int gProjection_{-1};
+        int gCameraPos_{-1};
+        int gColorBg_{-1};
+        int gColorFine_{-1};
+        int gColorCoarse_{-1};
+        int gFadeStart_{-1};
+        int gFadeEnd_{-1};
     };
 }
