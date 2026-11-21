@@ -2,9 +2,18 @@
 
 #include <string>
 #include <unordered_map>
-
+#include <glm/glm.hpp>
 namespace urdf_renderer::scene
 {
+    // 相机视角参数状态
+    struct OrbitCamera
+    {
+        glm::vec3 target{0.0f, 0.0f, 0.5f}; // 环绕中心
+        float distance = 4.0f;              // 到目标的距离
+        float yaw = -56.3f;                 // 方位角（度）
+        float pitch = 30.0f;                // 仰角（度），限制在 (-89, 89)
+    };
+
     // 运行期可变状态，与只读的 RobotModel 分开存放。
     // 只放当前确定要用的字段，后续随功能增加，不预建空框架。
     struct SceneState
@@ -18,5 +27,21 @@ namespace urdf_renderer::scene
         bool showCollision{false};
         bool showAxes{true};
         bool showGrid{true};
+
+        // 地面网格的高度（世界 z）；加载模型时取其 visual 包围盒最低点。
+        float groundZ{0.0f};
+
+        OrbitCamera camera;
     };
+
+    // Z-up 球坐标 → 世界坐标
+    inline glm::vec3 orbitEye(const urdf_renderer::scene::OrbitCamera &c)
+    {
+        const float y = glm::radians(c.yaw);
+        const float p = glm::radians(c.pitch);
+        return c.target + c.distance * glm::vec3(
+                                           std::cos(p) * std::cos(y),
+                                           std::cos(p) * std::sin(y),
+                                           std::sin(p));
+    }
 }

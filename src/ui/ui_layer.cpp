@@ -1,4 +1,5 @@
 #include "ui_layer.h"
+#include "scene_state.h"
 
 #include "imgui.h"
 
@@ -6,13 +7,13 @@
 #include "imgui_impl_opengl3.h"
 #include <nfd.hpp>
 
-// 头文件只做前置声明；这里需要读取模型名与统计信息。
 #include "model/RobotModel.h"
 // 后端只需要窗口句柄，不需要 GL 头；避免 GLFW 引入与项目加载器冲突的 GL 定义。
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 #include <stdexcept>
-
+#include <algorithm>
+#include <cmath>
 // NFD 的“原生”字符串在 Windows 上是 wchar_t，Linux 上是 UTF-8 char；
 // 过滤器字面量按平台选宽/窄字符，返回值直接交给 std::filesystem::path。
 #if defined(_WIN32)
@@ -26,6 +27,12 @@ namespace
     const nfdnfilteritem_t kUrdfFilters[] = {
         {NFD_TEXT("URDF 文件 (*.urdf)"), NFD_TEXT("urdf")},
     };
+
+    constexpr float kRotateSpeed = 0.3f; // 度 / 像素
+    constexpr float kPitchLimit = 89.0f; // 防止 up 向量退化
+    constexpr float kMinDist = 0.2f;
+    constexpr float kMaxDist = 100.0f;
+
 }
 
 namespace urdf_renderer::ui
@@ -36,6 +43,14 @@ namespace urdf_renderer::ui
         IMGUI_CHECKVERSION();
         context_ = ImGui::CreateContext();
         ImGui::SetCurrentContext(context_);
+
+        ImGuiStyle &s = ImGui::GetStyle();
+        s.FramePadding = ImVec2(8, 5);
+        s.ItemSpacing = ImVec2(8, 8);
+        s.WindowPadding = ImVec2(12, 12);
+        s.FrameRounding = 4.0f;
+        s.ScrollbarSize = 14.0f;
+        s.ButtonTextAlign = ImVec2(0.5f, 0.5f); // 文字居中
 
         ImGuiIO &io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -98,7 +113,43 @@ namespace urdf_renderer::ui
         closeRequested_ = false; // 读一次即清空，避免重复触发
         return requested;
     }
-    void UiLayer::draw(const core::RobotModel &model, scene::SceneState &)
+
+    void UiLayer::updateCameraInput(scene::SceneState &state)
+    {
+        ImGuiIO &io = ImGui::GetIO();
+        // 鼠标正压在面板上时不操作相机，避免拖控件顺便转了视角
+        if (io.WantCaptureMouse)
+            return;
+
+        scene::OrbitCamera &cam = state.camera;
+
+        // 左键拖动：环绕（yaw 随水平位移，pitch 随垂直位移）
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f))
+        {
+            cam.yaw -= io.MouseDelta.x * kRotateSpeed;
+            cam.pitch += io.MouseDelta.y * kRotateSpeed;
+            cam.pitch = std::clamp(cam.pitch, -kPitchLimit, kPitchLimit);
+        }
+
+        // 右键拖动：平移环绕中心（沿相机 right/up，速度随距离缩放）
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f))
+        {
+            const glm::vec3 eye = scene::orbitEye(cam);
+            const glm::vec3 fwd = glm::normalize(cam.target - eye);
+            const glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0.0f, 0.0f, 1.0f)));
+            const glm::vec3 up = glm::cross(right, fwd);
+            const float scale = cam.distance * 0.0015f;
+            cam.target += (-right * io.MouseDelta.x + up * io.MouseDelta.y) * scale;
+        }
+
+        // 滚轮：按比例缩放距离
+        if (io.MouseWheel != 0.0f)
+        {
+            cam.distance *= std::pow(0.9f, io.MouseWheel);
+            cam.distance = std::clamp(cam.distance, kMinDist, kMaxDist);
+        }
+    }
+    void UiLayer::draw(const core::RobotModel &model, scene::SceneState &state)
     {
         // 面板布局待实现：后续在这里按 ImGui::Begin/End 组织控件。
         ImGui::Begin("控制面板");
@@ -119,6 +170,44 @@ namespace urdf_renderer::ui
         {
             closeRequested_ = true;
         }
+
+        if (ImGui::CollapsingHeader("视角", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            scene::OrbitCamera &cam = state.camera;
+
+            if (ImGui::Button("重置"))
+                cam = scene::OrbitCamera{}; // 回到默认 45° 视角
+            ImGui::SameLine();
+            if (ImGui::Button("前视"))
+            {
+                cam.yaw = -90.0f;
+                cam.pitch = 0.0f;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("侧视"))
+            {
+                cam.yaw = 0.0f;
+                cam.pitch = 0.0f;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("顶视"))
+            {
+                cam.yaw = -90.0f;
+                cam.pitch = 89.0f;
+            }
+
+            ImGui::SliderFloat("方位角", &cam.yaw, -180.0f, 180.0f, "%.0f°");
+            ImGui::SliderFloat("仰角", &cam.pitch, -kPitchLimit, kPitchLimit, "%.0f°");
+            // 与滚轮共用同一范围；对数刻度让 0.2–100 m 都能精细调节。
+            ImGui::SliderFloat("距离", &cam.distance, kMinDist, kMaxDist, "%.2f m",
+                               ImGuiSliderFlags_Logarithmic);
+        }
+
+        ImGui::Separator();
+        ImGui::Checkbox("显示 visual", &state.showVisual);
+        ImGui::Checkbox("显示地面网格", &state.showGrid);
+        ImGui::Checkbox("显示坐标轴", &state.showAxes);
+
         ImGui::End();
     }
 

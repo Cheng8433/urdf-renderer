@@ -43,8 +43,9 @@ namespace urdf_renderer::render
         void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
 
         // 网格与实体分开绘制：先铺地面，再画机器人，深度测试保证遮挡关系。
+        // ground_z：地面在世界坐标中的 z 高度（跟随模型包围盒最低点）。
         void drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
-                      const glm::vec3 &camera_pos);
+                      const glm::vec3 &camera_pos, float ground_z);
 
         unsigned int program_{0};
         unsigned int gridProgram_{0};

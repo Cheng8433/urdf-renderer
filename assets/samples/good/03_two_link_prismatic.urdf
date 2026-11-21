@@ -3,6 +3,7 @@
 <robot name="s2_two_link_prismatic">
   <link name="base_link">
     <visual>
+      <origin xyz="0 0 0.05"/>
       <geometry>
         <box size="0.2 0.2 0.1"/>
       </geometry>
@@ -11,11 +12,13 @@
 
   <link name="slider">
     <visual>
+      <origin xyz="0 0 0.15"/>
       <geometry>
         <box size="0.1 0.1 0.3"/>
       </geometry>
     </visual>
     <collision>
+      <origin xyz="0 0 0.15"/>
       <geometry>
         <box size="0.1 0.1 0.3"/>
       </geometry>

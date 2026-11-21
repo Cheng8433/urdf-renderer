@@ -383,12 +383,15 @@ namespace urdf_renderer::render
     }
 
     void Renderer::drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
-                            const glm::vec3 &camera_pos)
+                            const glm::vec3 &camera_pos, float ground_z)
     {
         glUseProgram(gridProgram_);
 
-        const glm::mat4 identity(1.0f); // 地面就是世界坐标下的 z=0 平面
-        glUniformMatrix4fv(gModel_, 1, GL_FALSE, glm::value_ptr(identity));
+        // quad 顶点固定在 z=0，整体平移到模型包围盒的最低点；
+        // 片元着色器用世界 xy 生成线条，所以水平图案不受平移影响。
+        const glm::mat4 model =
+            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, ground_z));
+        glUniformMatrix4fv(gModel_, 1, GL_FALSE, glm::value_ptr(model));
         glUniformMatrix4fv(gView_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(gProjection_, 1, GL_FALSE, glm::value_ptr(projection));
         glUniform3f(gCameraPos_, camera_pos.x, camera_pos.y, camera_pos.z);
@@ -426,18 +429,19 @@ namespace urdf_renderer::render
         const float aspect = height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.0f;
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        // URDF 是 Z-up；相机先固定，后面再做成可交互
-        const glm::vec3 eye(2.0f, -3.0f, 2.0f);
+        // URDF 是 Z-up；相机可交互
+        const scene::OrbitCamera &cam = state.camera;
+        const glm::vec3 eye = scene::orbitEye(cam); 
         const glm::mat4 view = glm::lookAt(
             eye,
-            glm::vec3(0.0f, 0.0f, 0.5f),  // target
+            cam.target,
             glm::vec3(0.0f, 0.0f, 1.0f)); // up
         const glm::mat4 projection = glm::perspective(
-            glm::radians(45.0f), aspect, 0.01f, 100.0f);
+            glm::radians(45.0f), aspect, 0.01f, 500.0f); // far 需大于相机最大距离 100m
 
         // 先铺地面网格（内部会切到 gridProgram_ 再切回），再画机器人。
         if (state.showGrid)
-            drawGrid(view, projection, eye);
+            drawGrid(view, projection, eye, state.groundZ);
 
         glUseProgram(program_);
         glUniformMatrix4fv(uView_, 1, GL_FALSE, glm::value_ptr(view));

@@ -43,6 +43,9 @@ namespace urdf_renderer::ui
         // 用户在界面里请求退出；由 App 消费并决定如何执行（走 Window 的统一关闭路径）。
         bool takeCloseRequest();
 
+        // 把鼠标拖拽/滚轮写进 state.camera。
+        void updateCameraInput(scene::SceneState &state);
+
     private:
         GLFWwindow *window_{nullptr};        // 非拥有指针，仅用于初始化 ImGui 后端
         ImGuiContext *context_{nullptr};     // 拥有：CreateContext 创建，DestroyContext 释放

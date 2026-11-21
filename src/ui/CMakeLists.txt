@@ -39,4 +39,4 @@ target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 # urdf_core 用于读取 RobotModel；头文件里只做前置声明。
 add_library(urdf_ui STATIC ui_layer.cpp ui_layer.h)
 target_include_directories(urdf_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core nfd)
+target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core nfd urdf_scene)
