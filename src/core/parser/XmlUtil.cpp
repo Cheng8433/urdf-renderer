@@ -26,6 +26,10 @@ namespace urdf_renderer::core::detail
                 if (first == last)
                     return std::nullopt;
 
+                // xs:double 允许显式正号（如 "+3"），std::from_chars 不接受，先跳过。
+                if (*first == '+')
+                    ++first;
+
                 double value{};
                 auto [ptr, ec] = std::from_chars(first, last, value);
                 if (ec != std::errc{})
