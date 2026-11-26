@@ -1,6 +1,5 @@
 #include "render.h"
 #include "kinematics/Transform.h"
-#include "urdf_example.h"
 // GLAD 必须先于 GLFW，并禁用 GLFW 自带 GL 头，避免与加载器冲突。
 #define GLFW_INCLUDE_NONE
 #include <glad/gl.h>
@@ -10,6 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace urdf_renderer::render
@@ -258,8 +258,38 @@ namespace urdf_renderer::render
 
     void Renderer::createBoxMesh()
     {
-        const std::vector<float> vertices(
-            kCubeVertices, kCubeVertices + sizeof(kCubeVertices) / sizeof(kCubeVertices[0]));
+        // 单位立方体（边长 1，范围 ±0.5）：按 6 个面循环生成，u×v=d 保证从盒外看是逆时针。
+        std::vector<float> vertices;
+        vertices.reserve(6 * 6 * 6); // 6 面 × 每面 2 三角形 × 3 顶点
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            for (const int sign : {-1, 1})
+            {
+                glm::vec3 d(0.0f);
+                d[axis] = static_cast<float>(sign);
+
+                // 循环取轴：x×y=z、y×z=x、z×x=y；负方向交换 u/v 得到 u×v=-d。
+                glm::vec3 u(0.0f), v(0.0f);
+                u[(axis + 1) % 3] = 1.0f;
+                v[(axis + 2) % 3] = 1.0f;
+                if (sign < 0)
+                    std::swap(u, v);
+
+                // 面中心 0.5·d，四角为 ±0.5·u ±0.5·v。
+                auto corner = [&](float a, float b)
+                {
+                    return 0.5f * (d + a * u + b * v);
+                };
+
+                appendVertex(vertices, corner(-1.0f, -1.0f), d);
+                appendVertex(vertices, corner(1.0f, -1.0f), d);
+                appendVertex(vertices, corner(1.0f, 1.0f), d);
+                appendVertex(vertices, corner(-1.0f, -1.0f), d);
+                appendVertex(vertices, corner(1.0f, 1.0f), d);
+                appendVertex(vertices, corner(-1.0f, 1.0f), d);
+            }
+        }
         uploadMesh(vertices, boxMesh_);
     }
 

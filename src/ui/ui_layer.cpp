@@ -7,6 +7,7 @@
 #include "imgui_impl_opengl3.h"
 #include <nfd.hpp>
 
+#include "kinematics/Transform.h"
 #include "model/RobotModel.h"
 // 后端只需要窗口句柄，不需要 GL 头；避免 GLFW 引入与项目加载器冲突的 GL 定义。
 #define GLFW_INCLUDE_NONE
@@ -33,6 +34,18 @@ namespace
     constexpr float kMinDist = 0.2f;
     constexpr float kMaxDist = 100.0f;
 
+    bool matchesFilter(std::string_view name, std::string_view filter)
+    {
+        if (filter.empty())
+            return true;
+
+        auto equal_cli = [](const char &a, const char &b)
+        {
+            return std::tolower((unsigned char)a) == std::tolower((unsigned char)b);
+        };
+
+        return std::search(name.begin(), name.end(), filter.begin(), filter.end(), equal_cli) != name.end();
+    }
 }
 
 namespace urdf_renderer::ui
@@ -201,6 +214,42 @@ namespace urdf_renderer::ui
             // 与滚轮共用同一范围；对数刻度让 0.2–100 m 都能精细调节。
             ImGui::SliderFloat("距离", &cam.distance, kMinDist, kMaxDist, "%.2f m",
                                ImGuiSliderFlags_Logarithmic);
+        }
+
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("关节运动", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            static char filter[64] = "";
+            ImGui::InputTextWithHint("##joint_filter", "搜索关节名…", filter, sizeof(filter));
+            ImGui::BeginChild("##joint_list", ImVec2(0, 180), ImGuiChildFlags_Borders);
+            for (const auto &[name, joint] : model.joints)
+            {
+                const auto range = core::jointRange(joint);
+                if (!range)
+                    continue;
+                core::JointRange jr = *range;
+                if (jr.lower > jr.upper)
+                    continue;
+                if (!matchesFilter(name, filter))
+                    continue; // 大小写不敏感子串
+                if (joint.mimic)
+                {
+                    // mimic 只读：值由主关节推出
+                    ImGui::Text("%s = %.3f rad（联动）", name.c_str(),
+                                core::kinematics::jointValue(model, name, state.jointPositions));
+                    continue;
+                }
+                // 只显示 revolute / continuous / prismatic；fixed 隐藏
+                double &q = state.jointPositions[name];
+                float value = static_cast<float>(q);
+                if (ImGui::SliderFloat(name.c_str(), &value, jr.lower, jr.upper, "%.3f"))
+                    q = std::clamp<double>(value, jr.lower, jr.upper);
+            }
+
+            ImGui::EndChild();
+
+            if (ImGui::Button("一键回零"))
+                state.jointPositions.clear();
         }
 
         ImGui::Separator();

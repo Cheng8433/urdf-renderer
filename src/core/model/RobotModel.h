@@ -8,6 +8,7 @@
 #include <string>
 #include <variant>
 #include <vector>
+#include <numbers>
 
 namespace urdf_renderer::core
 {
@@ -138,6 +139,24 @@ namespace urdf_renderer::core
         std::optional<Mimic> mimic;
     };
 
+    struct JointRange
+    {
+        double lower;
+        double upper;
+    };
+    inline std::optional<JointRange> jointRange(const Joint &joint)
+    {
+        switch (joint.type)
+        {
+        case JointType::Revolute:
+        case JointType::Prismatic:
+            return JointRange{joint.limit->lower, joint.limit->upper}; // 解析器保证存在（URDF2309）
+        case JointType::Continuous:
+            return JointRange{-std::numbers::pi, std::numbers::pi}; // 无 limit，约定一圏
+        default:
+            return std::nullopt; // fixed/floating/planar 不给滑块
+        }
+    }
     struct RobotModel
     {
         std::string name;

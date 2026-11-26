@@ -79,7 +79,8 @@ namespace
                             for (int iz : {-1, 1})
                             {
                                 const double z = (T * glm::dvec4(half.x * ix, half.y * iy,
-                                                                 half.z * iz, 1.0)).z;
+                                                                 half.z * iz, 1.0))
+                                                     .z;
                                 min_z = std::min(min_z, z);
                             }
                     break;
@@ -109,13 +110,11 @@ namespace
 
         return std::isfinite(min_z) ? min_z : 0.0;
     }
-}
-namespace urdf_renderer::app
-{
-    App::App()
+
+    void setStartModel(core::RobotModel &model_,urdf_renderer::scene::SceneState& state_)
     {
         // 临时调试模型：不读 URDF 文件，用于验证 FK → 世界位姿 → GPU 绘制的整条链路。
-        // 接入解析器后删掉这段。
+        // 默认的启动模型
         model_.name = "debug";
         model_.root_link = "base";
 
@@ -133,6 +132,15 @@ namespace urdf_renderer::app
 
         state_.groundZ = static_cast<float>(computeGroundZ(
             model_, core::kinematics::computeWorldTransforms(model_, state_.jointPositions)));
+    }
+    
+}
+namespace urdf_renderer::app
+{
+
+    App::App()
+    {
+        setStartModel(this->model_,this->state_);
     }
     void App::loadModel(const std::filesystem::path &path)
     {
@@ -181,7 +189,7 @@ namespace urdf_renderer::app
             {
                 loadModel(*path);
             }
-            
+
             if (uiLayer_.takeCloseRequest())
             {
                 window_.requestClose();
