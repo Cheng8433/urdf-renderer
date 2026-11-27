@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <numbers>
 
 namespace urdf_renderer::render
 {
@@ -19,7 +20,7 @@ namespace urdf_renderer::render
         // 深色背景，后续可挪到 SceneState 的显示设置里。
         constexpr float kClearColor[4] = {0.09f, 0.10f, 0.12f, 1.0f};
 
-        constexpr float kPi = 3.14159265358979323846f;
+        constexpr float kPi = std::numbers::pi;
         constexpr float kHalfHeight = 0.5f; // 单位圆柱的 z 半高
 
         // 顶点格式统一为 position(3) + normal(3)，与 uploadMesh 的步长一致。
@@ -35,29 +36,48 @@ namespace urdf_renderer::render
             #version 330 core
             layout(location = 0) in vec3 a_position;
             layout(location = 1) in vec3 a_normal;
-
             uniform mat4 u_model;
             uniform mat4 u_view;
             uniform mat4 u_projection;
-
+            uniform mat3 u_normal_matrix;     // transpose(inverse(mat3(model)))
+            out vec3 v_world_pos;
             out vec3 v_normal;
 
             void main()
             {
-                v_normal = mat3(u_model) * a_normal;   // 现在不用光照，先留给下一步
-                 gl_Position = u_projection * u_view * u_model * vec4(a_position, 1.0);
+                vec4 world = u_model * vec4(a_position, 1.0);
+                v_world_pos = world.xyz;
+                v_normal = u_normal_matrix * a_normal;
+                gl_Position = u_projection * u_view * world;
             }
             )";
 
         const char *kFragmentShader = R"(
             #version 330 core
+            in vec3 v_world_pos;
             in vec3 v_normal;
-            uniform vec4 u_color;
+            uniform vec4  u_color;            // 材质基色（漫反射反照率）
+            uniform vec3  u_view_pos;
+            uniform vec3  u_light_dir;        // 光的传播方向（世界空间）
+            uniform float u_light_intensity;
+            uniform float u_ambient;
+            uniform float u_specular;
+            uniform float u_shininess;
             out vec4 frag_color;
 
             void main()
             {
-                frag_color = u_color;
+                vec3 N = normalize(v_normal);
+                vec3 L = normalize(-u_light_dir);            // 指向光源
+                vec3 V = normalize(u_view_pos - v_world_pos);
+                vec3 H = normalize(L + V);
+
+                float diff = max(dot(N, L), 0.0);
+                float spec = diff > 0.0 ? pow(max(dot(N, H), 0.0), u_shininess) : 0.0;
+
+                vec3 lit = u_color.rgb * (u_ambient + u_light_intensity * diff);
+                lit += vec3(1.0) * (u_specular * u_light_intensity * spec);
+                frag_color = vec4(lit, u_color.a);
             }
          )";
 
@@ -177,6 +197,7 @@ namespace urdf_renderer::render
         // 上下文由 Window 先创建，App 的成员顺序保证了这里可以安全调用 GL。
         glClearColor(kClearColor[0], kClearColor[1], kClearColor[2], kClearColor[3]);
         glEnable(GL_DEPTH_TEST);
+        glEnable(GL_MULTISAMPLE);
         glDepthFunc(GL_LESS);
 
         // URDF 的几何体（box/sphere/cylinder/mesh）按逆时针为正面。
@@ -218,6 +239,13 @@ namespace urdf_renderer::render
         uView_ = glGetUniformLocation(program_, "u_view");
         uProjection_ = glGetUniformLocation(program_, "u_projection");
         uColor_ = glGetUniformLocation(program_, "u_color");
+        uNormalMatrix_ = glGetUniformLocation(program_, "u_normal_matrix");
+        uViewPos_ = glGetUniformLocation(program_, "u_view_pos");
+        uLightDir_ = glGetUniformLocation(program_, "u_light_dir");
+        uLightIntensity_ = glGetUniformLocation(program_, "u_light_intensity");
+        uAmbient_ = glGetUniformLocation(program_, "u_ambient");
+        uSpecular_ = glGetUniformLocation(program_, "u_specular");
+        uShininess_ = glGetUniformLocation(program_, "u_shininess");
     }
 
     void Renderer::createGridShaderProgram()
@@ -477,6 +505,19 @@ namespace urdf_renderer::render
         glUniformMatrix4fv(uView_, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(uProjection_, 1, GL_FALSE, glm::value_ptr(projection));
 
+        // 世界空间 Blinn-Phong：由方位角/仰角换算光的传播方向（指向被照物体）。
+        const float az = glm::radians(state.lightAzimuth);
+        const float el = glm::radians(state.lightElevation);
+        const glm::vec3 toLight(std::cos(el) * std::cos(az),
+                                std::cos(el) * std::sin(az),
+                                std::sin(el));
+        glUniform3f(uViewPos_, eye.x, eye.y, eye.z);
+        glUniform3f(uLightDir_, -toLight.x, -toLight.y, -toLight.z);
+        glUniform1f(uLightIntensity_, state.lightIntensity);
+        glUniform1f(uAmbient_, state.ambient);
+        glUniform1f(uSpecular_, state.specular);
+        glUniform1f(uShininess_, state.shininess);
+
         if (state.showVisual)
         {
             for (const auto &[link_name, link] : model.links)
@@ -528,6 +569,10 @@ namespace urdf_renderer::render
 
                     model_mat = glm::scale(model_mat, scale);
                     glUniformMatrix4fv(uModel_, 1, GL_FALSE, glm::value_ptr(model_mat));
+                    // 非等比缩放（如圆柱半径≠长度）必须用法线矩阵，直接用 mat3(model) 会把法线拉歪。
+                    const glm::mat3 normal_mat =
+                        glm::mat3(glm::transpose(glm::inverse(model_mat)));
+                    glUniformMatrix3fv(uNormalMatrix_, 1, GL_FALSE, glm::value_ptr(normal_mat));
                     const glm::vec4 color(visual.material.color.rgba);
                     glUniform4fv(uColor_, 1, glm::value_ptr(color));
 

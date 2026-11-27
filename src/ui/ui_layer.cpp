@@ -15,6 +15,8 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 // NFD 的“原生”字符串在 Windows 上是 wchar_t，Linux 上是 UTF-8 char；
 // 过滤器字面量按平台选宽/窄字符，返回值直接交给 std::filesystem::path。
 #if defined(_WIN32)
@@ -33,6 +35,19 @@ namespace
     constexpr float kPitchLimit = 89.0f; // 防止 up 向量退化
     constexpr float kMinDist = 0.2f;
     constexpr float kMaxDist = 100.0f;
+
+    // 诊断颜色：Error 红、Warning 琥珀、Info 灰。
+    const ImVec4 kDiagErrorColor(0.95f, 0.40f, 0.40f, 1.0f);
+    const ImVec4 kDiagWarningColor(0.95f, 0.75f, 0.30f, 1.0f);
+    const ImVec4 kDiagInfoColor(0.62f, 0.66f, 0.72f, 1.0f);
+    const ImVec4 kDiagOkColor(0.45f, 0.85f, 0.55f, 1.0f);
+
+    // ImGui 只认 UTF-8；Windows 的 path::string() 是本地编码，中文路径会乱码。
+    std::string pathToUtf8(const std::filesystem::path &path)
+    {
+        const std::u8string u8 = path.u8string();
+        return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
+    }
 
     bool matchesFilter(std::string_view name, std::string_view filter)
     {
@@ -162,7 +177,8 @@ namespace urdf_renderer::ui
             cam.distance = std::clamp(cam.distance, kMinDist, kMaxDist);
         }
     }
-    void UiLayer::draw(const core::RobotModel &model, scene::SceneState &state)
+    void UiLayer::draw(const core::RobotModel &model, scene::SceneState &state,
+                       const LoadReport &load)
     {
         // 面板布局待实现：后续在这里按 ImGui::Begin/End 组织控件。
         ImGui::Begin("控制面板");
@@ -184,6 +200,64 @@ namespace urdf_renderer::ui
             closeRequested_ = true;
         }
 
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("解析诊断", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            if (load.path.empty())
+            {
+                ImGui::TextDisabled("尚未加载 URDF 文件");
+            }
+            else
+            {
+                ImGui::Text("文件: %s", pathToUtf8(load.path.filename()).c_str());
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s", pathToUtf8(load.path).c_str());
+
+                std::size_t errors = 0;
+                std::size_t warnings = 0;
+                for (const core::Diagnostic &d : load.diagnostics)
+                {
+                    if (d.severity == core::Severity::Error)
+                        ++errors;
+                    else if (d.severity == core::Severity::Warning)
+                        ++warnings;
+                }
+
+                if (load.ok)
+                {
+                    if (warnings == 0)
+                        ImGui::TextColored(kDiagOkColor, "加载成功，未发现问题");
+                    else
+                        ImGui::TextColored(kDiagWarningColor, "加载成功，%zu 条警告", warnings);
+                }
+                else
+                {
+                    ImGui::TextColored(kDiagErrorColor,
+                                       "加载失败（%zu 条错误，%zu 条警告），仍显示上一次的模型",
+                                       errors, warnings);
+                }
+
+                if (!load.diagnostics.empty())
+                {
+                    ImGui::BeginChild("##diagnostics", ImVec2(0.0f, 140.0f),
+                                      ImGuiChildFlags_Borders);
+                    for (const core::Diagnostic &d : load.diagnostics)
+                    {
+                        const ImVec4 &color = d.severity == core::Severity::Error ? kDiagErrorColor
+                                              : d.severity == core::Severity::Warning
+                                                  ? kDiagWarningColor
+                                                  : kDiagInfoColor;
+                        const std::string line = d.line > 0 ? std::to_string(d.line) : "?";
+                        ImGui::TextColored(color,"行 %s · [%s] %s（%s）", line.c_str(),
+                                           d.element.empty() ? "-" : d.element.c_str(),
+                                           d.message.c_str(), d.code.c_str());
+                    }
+                    ImGui::EndChild();
+                }
+            }
+        }
+
+        ImGui::Separator();
         if (ImGui::CollapsingHeader("视角", ImGuiTreeNodeFlags_DefaultOpen))
         {
             scene::OrbitCamera &cam = state.camera;
@@ -214,6 +288,17 @@ namespace urdf_renderer::ui
             // 与滚轮共用同一范围；对数刻度让 0.2–100 m 都能精细调节。
             ImGui::SliderFloat("距离", &cam.distance, kMinDist, kMaxDist, "%.2f m",
                                ImGuiSliderFlags_Logarithmic);
+        }
+
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("光照", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::SliderFloat("环境光", &state.ambient, 0.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("方向光强度", &state.lightIntensity, 0.0f, 3.0f, "%.2f");
+            ImGui::SliderFloat("光源方位", &state.lightAzimuth, -180.0f, 180.0f, "%.0f°");
+            ImGui::SliderFloat("光源仰角", &state.lightElevation, -89.0f, 89.0f, "%.0f°");
+            ImGui::SliderFloat("高光强度", &state.specular, 0.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("高光锐度", &state.shininess, 2.0f, 128.0f, "%.0f");
         }
 
         ImGui::Separator();

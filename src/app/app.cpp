@@ -111,7 +111,7 @@ namespace
         return std::isfinite(min_z) ? min_z : 0.0;
     }
 
-    void setStartModel(core::RobotModel &model_,urdf_renderer::scene::SceneState& state_)
+    void setStartModel(core::RobotModel &model_, urdf_renderer::scene::SceneState &state_)
     {
         // 临时调试模型：不读 URDF 文件，用于验证 FK → 世界位姿 → GPU 绘制的整条链路。
         // 默认的启动模型
@@ -133,28 +133,28 @@ namespace
         state_.groundZ = static_cast<float>(computeGroundZ(
             model_, core::kinematics::computeWorldTransforms(model_, state_.jointPositions)));
     }
-    
+
 }
 namespace urdf_renderer::app
 {
 
     App::App()
     {
-        setStartModel(this->model_,this->state_);
+        setStartModel(this->model_, this->state_);
     }
     void App::loadModel(const std::filesystem::path &path)
     {
         spdlog::info("加载 URDF: {}", path.string());
 
-        const core::ParseResult result = parser_.parseFile(path);
+        core::ParseResult result = parser_.parseFile(path);
         logDiagnostics(result.diagnostics); // 成功时的 warning 也一并记录
-        if (!result.ok())
-        {
-            // 失败保留当前模型，诊断信息已写入日志
-            return;
-        }
 
-        model_ = *result.robot; // 解析成功才替换
+        // 失败时不动 model_，继续显示上一次加载成功的模型。
+        lastLoad_ = ui::LoadReport{path, result.ok(), std::move(result.diagnostics)};
+        if (!result.ok())
+            return;
+
+        model_ = std::move(*result.robot);
         state_.jointPositions.clear();
 
         // 地面网格贴到新模型的最低点；按零位形算一次，不随关节动画跳动。
@@ -201,7 +201,7 @@ namespace urdf_renderer::app
             uiLayer_.beginFrame();                 // ImGui 开始收集控件
             uiLayer_.updateCameraInput(state_);    // 先处理拖拽，本帧就用新视角
             renderer_.draw(model_, state_, world); // 先画 3D 场景（清屏、投影、着色）
-            uiLayer_.draw(model_, state_);         // 构建面板，修改 state_
+            uiLayer_.draw(model_, state_, lastLoad_); // 构建面板，修改 state_
             uiLayer_.endFrame();
             window_.swapBuffers(); // 最后呈现
         }

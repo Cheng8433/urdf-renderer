@@ -32,6 +32,14 @@ namespace urdf_renderer::scene
         float groundZ{0.0f};
 
         OrbitCamera camera;
+
+        // 光照（世界空间 Blinn-Phong）；方向用球坐标描述，渲染时换算成单位向量。
+        float lightAzimuth{-150.0f}; // 度：光源方位角
+        float lightElevation{55.0f}; // 度：光源仰角（-89 ~ 89）
+        float lightIntensity{1.0f};  // 方向光强度
+        float ambient{0.25f};        // 环境光比例，保证背光面不纯黑
+        float specular{0.3f};        // 高光强度
+        float shininess{32.0f};      // 高光锐度（Blinn-Phong 指数）
     };
 
     // Z-up 球坐标 → 世界坐标

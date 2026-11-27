@@ -58,6 +58,14 @@ namespace urdf_renderer::render
         int uView_{-1};
         int uProjection_{-1};
         int uColor_{-1};
+        // Blinn-Phong：世界空间光照参数
+        int uNormalMatrix_{-1};
+        int uViewPos_{-1};
+        int uLightDir_{-1};
+        int uLightIntensity_{-1};
+        int uAmbient_{-1};
+        int uSpecular_{-1};
+        int uShininess_{-1};
 
         int gModel_{-1};
         int gView_{-1};

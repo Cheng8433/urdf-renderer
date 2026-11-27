@@ -35,6 +35,8 @@ namespace urdf_renderer::render
         glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
         glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
+        glfwWindowHint(GLFW_SAMPLES, 4); // 4× MSAA
+
         // 3. 创建窗口，同时创建与之绑定的 OpenGL 上下文。
         window_ = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
         if (window_ == nullptr)
