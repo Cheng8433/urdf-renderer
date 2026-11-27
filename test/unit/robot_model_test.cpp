@@ -25,6 +25,16 @@ namespace urdf_renderer::core
                                [&code](const Diagnostic &diagnostic) { return diagnostic.code == code; });
         }
 
+        const Diagnostic *findDiagnostic(const ParseResult &result, const std::string &code)
+        {
+            for (const Diagnostic &diagnostic : result.diagnostics)
+            {
+                if (diagnostic.code == code)
+                    return &diagnostic;
+            }
+            return nullptr;
+        }
+
         std::string wrapRobot(const std::string &body)
         {
             return "<robot name=\"test\">" + body + "</robot>";
@@ -86,7 +96,37 @@ namespace urdf_renderer::core
 
     TEST(RobotModel, RejectsRobotWithoutLinks)
     {
-        expectParseFails(R"(<robot name="test"/>)");
+        const ParseResult result = parseXml(R"(<robot name="test"/>)");
+        EXPECT_FALSE(result.ok());
+
+        const Diagnostic *diagnostic = findDiagnostic(result, "URDF1001");
+        ASSERT_NE(diagnostic, nullptr);
+        EXPECT_EQ(diagnostic->line, 1);
+    }
+
+    TEST(RobotModel, ReportsLineNumbersForModelLevelErrors)
+    {
+        // 行号来自解析期侧表：joint 位于第 4 行，robot 位于第 1 行。
+        const std::string xml =
+            "<robot name=\"test\">\n"
+            "  <link name=\"a\"/>\n"
+            "  <link name=\"b\"/>\n"
+            "  <joint name=\"j\" type=\"fixed\">\n"
+            "    <parent link=\"ghost\"/>\n"
+            "    <child link=\"b\"/>\n"
+            "  </joint>\n"
+            "</robot>";
+
+        const ParseResult result = parseXml(xml);
+        EXPECT_FALSE(result.ok());
+
+        const Diagnostic *parent = findDiagnostic(result, "URDF1002");
+        ASSERT_NE(parent, nullptr);
+        EXPECT_EQ(parent->line, 4);
+
+        const Diagnostic *connectivity = findDiagnostic(result, "URDF1009");
+        ASSERT_NE(connectivity, nullptr);
+        EXPECT_EQ(connectivity->line, 1);
     }
 
     TEST(RobotModel, AcceptsRobotWithoutName)

@@ -50,6 +50,10 @@ namespace urdf_renderer::core
 
         detail::reportUnknownChildren(ctx, *robot, "robot", {"link", "joint", "material", "gazebo", "transmission"});
 
+        // 行号侧表：RobotModel 不存行号，这里沿节点走时记录，供 validate 报错回查。
+        SourceLines source_lines;
+        source_lines.robot = robot->GetLineNum();
+
         RobotModel model;
         if (auto robot_name = detail::requiredAttr(*robot, "name"))
             model.name = std::move(*robot_name);
@@ -83,6 +87,7 @@ namespace urdf_renderer::core
                 return {std::nullopt, std::move(ctx.diagnostics)};
 
             const std::string link_name = link->name;
+            source_lines.links[link_name] = link_xml->GetLineNum();
             [[maybe_unused]] auto [it, inserted] = model.links.emplace(link_name, std::move(*link));
             if (!inserted)
             {
@@ -102,6 +107,7 @@ namespace urdf_renderer::core
                 return {std::nullopt, std::move(ctx.diagnostics)};
 
             const std::string joint_name = joint->name;
+            source_lines.joints[joint_name] = joint_xml->GetLineNum();
             [[maybe_unused]] auto [it, inserted] = model.joints.emplace(joint_name, std::move(*joint));
             if (!inserted)
             {
@@ -121,7 +127,7 @@ namespace urdf_renderer::core
         if (has_error)
             return {std::nullopt, std::move(ctx.diagnostics)};
 
-        if (!validate(model, ctx.diagnostics))
+        if (!validate(model, source_lines, ctx.diagnostics))
             return {std::nullopt, std::move(ctx.diagnostics)};
 
         return {std::move(model), std::move(ctx.diagnostics)};
