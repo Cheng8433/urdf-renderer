@@ -284,9 +284,9 @@ namespace urdf_renderer::core
 
         const Joint *j = result.robot->getJoint("j");
         ASSERT_NE(j, nullptr);
-        // 目标关节不存在：校验阶段告警并断开联动
+        // 目标关节不存在：validate 告警并断开联动
         EXPECT_FALSE(j->mimic.has_value());
-        EXPECT_TRUE(hasDiagnostic(result, "URDF2401"));
+        EXPECT_TRUE(hasDiagnostic(result, "URDF1006"));
     }
 
     TEST(RobotModel, ParsesMimicJointAttributes)
@@ -315,7 +315,7 @@ namespace urdf_renderer::core
             R"(<joint name="j1" type="fixed"><parent link="a"/><child link="b"/><mimic joint="j2"/></joint>)"
             R"(<joint name="j2" type="fixed"><parent link="b"/><child link="c"/><mimic joint="j1"/></joint>)"));
         ASSERT_TRUE(result.ok());
-        EXPECT_TRUE(hasDiagnostic(result, "URDF2401"));
+        EXPECT_TRUE(hasDiagnostic(result, "URDF1010"));
 
         const Joint *j1 = result.robot->getJoint("j1");
         const Joint *j2 = result.robot->getJoint("j2");

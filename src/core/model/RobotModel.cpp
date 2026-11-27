@@ -1,5 +1,6 @@
 #include "model/RobotModel.h"
 
+#include <set>
 #include <type_traits>
 
 namespace urdf_renderer::core
@@ -55,5 +56,20 @@ namespace urdf_renderer::core
         static const std::vector<std::string> empty;
         auto it = child_joint_names.find(link_name);
         return it != child_joint_names.end() ? it->second : empty;
+    }
+
+    std::vector<std::string> RobotModel::findRootLinks() const
+    {
+        std::set<std::string> child_links;
+        for (const auto &[joint_name, joint] : joints)
+            child_links.insert(joint.child_link);
+
+        std::vector<std::string> roots;
+        for (const auto &[link_name, link] : links)
+        {
+            if (!child_links.contains(link_name))
+                roots.push_back(link_name);
+        }
+        return roots;
     }
 }

@@ -6,35 +6,15 @@
 
 #include <algorithm>
 #include <fstream>
-#include <set>
 #include <sstream>
 #include <utility>
 #include <vector>
 
+// 解析器职责边界：只负责 XML → RobotModel 的解析，以及必须在解析期、
+// 需要 XML 行号的报错（重复名、属性/数值非法等）。模型级不变式
+// （引用、根、结构环、mimic 有效性）全部交给 validate()。
 namespace urdf_renderer::core
 {
-    namespace
-    {
-        // 沿 mimic 链向上走，遇到重复节点即说明存在环（包括回到起点）
-        bool mimicChainHasCycle(const RobotModel &model, const std::string &joint_name)
-        {
-            std::set<std::string> visited;
-            std::string current = joint_name;
-
-            while (true)
-            {
-                if (!visited.insert(current).second)
-                    return true;
-
-                const auto it = model.joints.find(current);
-                if (it == model.joints.end() || !it->second.mimic)
-                    return false;
-
-                current = it->second.mimic->joint;
-            }
-        }
-    }
-
     UrdfParser::UrdfParser(ParseOptions options) : options_(std::move(options))
     {
     }
@@ -111,11 +91,7 @@ namespace urdf_renderer::core
             }
         }
 
-        if (model.links.empty())
-        {
-            ctx.error("URDF0007", "robot", robot->GetLineNum(), "没有找到任何 <link>");
-            return {std::nullopt, std::move(ctx.diagnostics)};
-        }
+        // 没有 <link> 属于模型级完整性检查，交给 validate() 报 URDF1001。
 
         for (const tinyxml2::XMLElement *joint_xml = robot->FirstChildElement("joint");
              joint_xml;
@@ -134,38 +110,10 @@ namespace urdf_renderer::core
             }
         }
 
-        for (auto &[joint_name, joint] : model.joints)
-        {
-            if (joint.mimic && (joint.mimic->joint == joint_name || !model.joints.contains(joint.mimic->joint)))
-            {
-                ctx.warning("URDF2401", "robot/joint[@name=" + joint_name + "]", 0,
-                            "mimic 目标 '" + joint.mimic->joint + "' 不存在或指向自身，已断开联动");
-                joint.mimic.reset();
-            }
-            else if (joint.mimic && mimicChainHasCycle(model, joint_name))
-            {
-                ctx.warning("URDF2401", "robot/joint[@name=" + joint_name + "]", 0,
-                            "mimic 链存在环，已断开联动");
-                joint.mimic.reset();
-            }
-
-            if (model.links.contains(joint.parent_link))
-                model.child_joint_names[joint.parent_link].push_back(joint_name);
-        }
-
-        std::set<std::string> child_links;
+        // 派生索引：joint 按 parent link 归组，供 validate 遍历与运动学使用。
+        // 这里不做 parent 是否存在等判断——引用完整性由 validate() 负责。
         for (const auto &[joint_name, joint] : model.joints)
-            child_links.insert(joint.child_link);
-
-        std::vector<std::string> roots;
-        for (const auto &[link_name, link] : model.links)
-        {
-            if (!child_links.contains(link_name))
-                roots.push_back(link_name);
-        }
-
-        if (roots.size() == 1)
-            model.root_link = roots.front();
+            model.child_joint_names[joint.parent_link].push_back(joint_name);
 
         const bool has_error = std::any_of(ctx.diagnostics.begin(), ctx.diagnostics.end(),
                                            [](const Diagnostic &diagnostic)

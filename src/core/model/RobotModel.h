@@ -174,5 +174,7 @@ namespace urdf_renderer::core
         const Joint *getJoint(const std::string &name) const;
         const Material *getMaterial(const std::string &name) const;
         const std::vector<std::string> &getChildJointNames(const std::string &link_name) const;
+        // 解析器与 validate 共用这一实现，避免两处各算一遍。
+        std::vector<std::string> findRootLinks() const;
     };
 }
