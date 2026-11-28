@@ -3,8 +3,9 @@
 # 但项目计划要进版本库（否则原始克隆拿不到计划）
 !/docs/PLAN.md
 
-# Agent 过程产出（调研笔记、草稿、日志、临时脚本）
-/Agent
+# Agent 过程性材料（调研笔记、草稿、日志、临时脚本）放本地归档，不进版本库。
+# Agent/ 下的开发规范与开发约束要进版本库，因此不再整体忽略。
+/docs/_archive/
 
 # 本机预设编译环境（由 scripts/setup-msvc.ps1 / setup-mingw.ps1 生成）
 /CMakeUserPresets.json
