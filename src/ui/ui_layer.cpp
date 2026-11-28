@@ -9,6 +9,8 @@
 
 #include "kinematics/Transform.h"
 #include "model/RobotModel.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 // 后端只需要窗口句柄，不需要 GL 头；避免 GLFW 引入与项目加载器冲突的 GL 定义。
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -343,6 +345,56 @@ namespace urdf_renderer::ui
         ImGui::Checkbox("显示坐标轴", &state.showAxes);
 
         ImGui::End();
+
+        // 面板画完后再贴轴名：背景列表在所有 ImGui 窗口之下，不会盖住控件。
+        if (state.showAxes)
+            drawAxisLabels(state);
+    }
+
+    void UiLayer::drawAxisLabels(const scene::SceneState &state)
+    {
+        const ImGuiIO &io = ImGui::GetIO();
+        const ImVec2 screen_size = io.DisplaySize;
+        if (screen_size.x <= 0.0f || screen_size.y <= 0.0f)
+            return;
+
+        // 与 Renderer::draw 用同一组相机参数，投影结果才能和 3D 轴线对齐。
+        const float aspect = screen_size.x / screen_size.y;
+        const glm::vec3 eye = scene::orbitEye(state.camera);
+        const glm::mat4 view = glm::lookAt(eye, state.camera.target, glm::vec3(0.0f, 0.0f, 1.0f));
+        const glm::mat4 projection =
+            glm::perspective(glm::radians(45.0f), aspect, 0.01f, 500.0f);
+        const glm::mat4 view_projection = projection * view;
+
+        const glm::vec3 tips[3] = {
+            {scene::kAxisLength, 0.0f, 0.0f},
+            {0.0f, scene::kAxisLength, 0.0f},
+            {0.0f, 0.0f, scene::kAxisLength}};
+        const char *letters[3] = {"X", "Y", "Z"};
+        // 与渲染器轴线同色，放大亮度保证深色地面上可读。
+        const ImU32 colors[3] = {
+            IM_COL32(235, 90, 90, 255),
+            IM_COL32(110, 220, 120, 255),
+            IM_COL32(120, 160, 255, 255)};
+
+        ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const glm::vec4 clip = view_projection * glm::vec4(tips[axis], 1.0f);
+            if (clip.w <= 0.0f)
+                continue; // 端点在相机背后，投影无意义
+            const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+            if (std::abs(ndc.x) > 1.0f || std::abs(ndc.y) > 1.0f || std::abs(ndc.z) > 1.0f)
+                continue; // 端点移出视口
+
+            // NDC → 屏幕：x 向右、y 向下（与 GL 的 y 轴对称）。
+            const ImVec2 pos((ndc.x * 0.5f + 0.5f) * screen_size.x,
+                             (1.0f - (ndc.y * 0.5f + 0.5f)) * screen_size.y);
+            // 沿端点外移半行，避免字母压在轴线上（偏移量同样是逻辑像素）。
+            const ImVec2 text_pos(pos.x + 3.0f, pos.y - ImGui::GetFontSize() * 0.5f);
+            draw_list->AddText(
+                ImGui::GetFont(), ImGui::GetFontSize(), text_pos, colors[axis], letters[axis]);
+        }
     }
 
     void UiLayer::endFrame()

@@ -42,6 +42,9 @@ namespace urdf_renderer::scene
         float shininess{32.0f};      // 高光锐度（Blinn-Phong 指数）
     };
 
+    // 世界坐标轴长度（米）。渲染器画轴、界面层给轴端贴 X/Y/Z 字母，共用同一长度。
+    inline constexpr float kAxisLength = 1.0f;
+
     // Z-up 球坐标 → 世界坐标
     inline glm::vec3 orbitEye(const urdf_renderer::scene::OrbitCamera &c)
     {

@@ -61,6 +61,9 @@ namespace urdf_renderer::ui
         void updateCameraInput(scene::SceneState &state);
 
     private:
+        // 把世界坐标轴端点投影到屏幕，用 ImGui 背景列表贴 X/Y/Z 字母
+        void drawAxisLabels(const scene::SceneState &state);
+
         GLFWwindow *window_{nullptr};        // 非拥有指针，仅用于初始化 ImGui 后端
         ImGuiContext *context_{nullptr};     // 拥有：CreateContext 创建，DestroyContext 释放
         std::optional<std::filesystem::path> pendingUrdf_;

@@ -143,7 +143,33 @@ namespace urdf_renderer::render
                 frag_color = vec4(mix(u_color_bg, color, fade), 1.0);
             }
             )";
-         
+
+        // 世界坐标轴：无光照纯色线段，法线属性不参与计算。
+        const char *kAxesVertexShader = R"(
+            #version 330 core
+            layout(location = 0) in vec3 a_position;
+
+            uniform mat4 u_model;
+            uniform mat4 u_view;
+            uniform mat4 u_projection;
+
+            void main()
+            {
+                gl_Position = u_projection * u_view * u_model * vec4(a_position, 1.0);
+            }
+            )";
+
+        const char *kAxesFragmentShader = R"(
+            #version 330 core
+            uniform vec4 u_color;
+            out vec4 frag_color;
+
+            void main()
+            {
+                frag_color = u_color;
+            }
+            )";
+
         // 编译/连接helper
         unsigned int compileShader(unsigned int type, const char *source)
         {
@@ -207,10 +233,12 @@ namespace urdf_renderer::render
 
         createShaderProgram();
         createGridShaderProgram();
+        createAxesShaderProgram();
         createBoxMesh();
         createSphereMesh();
         createCylinderMesh();
         createGridMesh();
+        createAxesMesh();
     }
 
     Renderer::~Renderer()
@@ -226,10 +254,13 @@ namespace urdf_renderer::render
         destroy(sphereMesh_);
         destroy(cylinderMesh_);
         destroy(gridMesh_);
+        destroy(axesMesh_);
         if (program_)
             glDeleteProgram(program_);
         if (gridProgram_)
             glDeleteProgram(gridProgram_);
+        if (axesProgram_)
+            glDeleteProgram(axesProgram_);
     }
 
     void Renderer::createShaderProgram()
@@ -260,6 +291,15 @@ namespace urdf_renderer::render
         gColorCoarse_ = glGetUniformLocation(gridProgram_, "u_color_coarse");
         gFadeStart_ = glGetUniformLocation(gridProgram_, "u_fade_start");
         gFadeEnd_ = glGetUniformLocation(gridProgram_, "u_fade_end");
+    }
+
+    void Renderer::createAxesShaderProgram()
+    {
+        axesProgram_ = linkProgram(kAxesVertexShader, kAxesFragmentShader);
+        aModel_ = glGetUniformLocation(axesProgram_, "u_model");
+        aView_ = glGetUniformLocation(axesProgram_, "u_view");
+        aProjection_ = glGetUniformLocation(axesProgram_, "u_projection");
+        aColor_ = glGetUniformLocation(axesProgram_, "u_color");
     }
 
     void Renderer::uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh)
@@ -440,6 +480,25 @@ namespace urdf_renderer::render
         uploadMesh(vertices, gridMesh_);
     }
 
+    // 三根轴线各一条线段，复用 6 float/顶点的布局，法线填 0（轴着色器不读取）。
+    void Renderer::createAxesMesh()
+    {
+        const glm::vec3 origin(0.0f);
+        const glm::vec3 no_normal(0.0f);
+
+        std::vector<float> vertices;
+        vertices.reserve(3 * 2 * 6);
+
+        appendVertex(vertices, origin, no_normal);
+        appendVertex(vertices, glm::vec3(scene::kAxisLength, 0.0f, 0.0f), no_normal);
+        appendVertex(vertices, origin, no_normal);
+        appendVertex(vertices, glm::vec3(0.0f, scene::kAxisLength, 0.0f), no_normal);
+        appendVertex(vertices, origin, no_normal);
+        appendVertex(vertices, glm::vec3(0.0f, 0.0f, scene::kAxisLength), no_normal);
+
+        uploadMesh(vertices, axesMesh_);
+    }
+
     void Renderer::drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
                             const glm::vec3 &camera_pos, float ground_z)
     {
@@ -471,6 +530,32 @@ namespace urdf_renderer::render
         glUseProgram(program_); // 交还给实体绘制
     }
 
+    void Renderer::drawAxes(const glm::mat4 &view, const glm::mat4 &projection)
+    {
+        glUseProgram(axesProgram_);
+        glUniformMatrix4fv(aModel_, 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
+        glUniformMatrix4fv(aView_, 1, GL_FALSE, glm::value_ptr(view));
+        glUniformMatrix4fv(aProjection_, 1, GL_FALSE, glm::value_ptr(projection));
+
+        // X 红、Y 绿、Z 蓝，与 RViz / Blender 的惯例一致。
+        const glm::vec4 colors[3] = {
+            {0.92f, 0.25f, 0.25f, 1.0f},
+            {0.30f, 0.85f, 0.35f, 1.0f},
+            {0.30f, 0.50f, 1.00f, 1.0f}};
+
+        glLineWidth(2.0f); // 部分驱动会钳制到 1px，属平台差异
+        glBindVertexArray(axesMesh_.vao);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            glUniform4fv(aColor_, 1, glm::value_ptr(colors[axis]));
+            glDrawArrays(GL_LINES, axis * 2, 2);
+        }
+        glBindVertexArray(0);
+        glLineWidth(1.0f);
+
+        glUseProgram(program_); // 交还给实体绘制
+    }
+
     void Renderer::draw(const core::RobotModel &model,
                         const scene::SceneState &state,
                         const std::unordered_map<std::string, glm::dmat4> &world_transforms)
@@ -497,9 +582,11 @@ namespace urdf_renderer::render
         const glm::mat4 projection = glm::perspective(
             glm::radians(45.0f), aspect, 0.01f, 500.0f); // far 需大于相机最大距离 100m
 
-        // 先铺地面网格（内部会切到 gridProgram_ 再切回），再画机器人。
+        // 先铺地面网格与坐标轴（各自切换着色器后会切回），再画机器人。
         if (state.showGrid)
             drawGrid(view, projection, eye, state.groundZ);
+        if (state.showAxes)
+            drawAxes(view, projection);
 
         glUseProgram(program_);
         glUniformMatrix4fv(uView_, 1, GL_FALSE, glm::value_ptr(view));

@@ -33,11 +33,13 @@ namespace urdf_renderer::render
 
         void createShaderProgram();     // 实体几何的着色器（编译 + 链接 + 取 uniform 位置）
         void createGridShaderProgram(); // 背景网格的独立着色器
+        void createAxesShaderProgram(); // 世界坐标轴的无光照线段着色器
         void createBoxMesh();           // 单位立方体：边长 1，中心在原点
         void createSphereMesh();        // 单位球：半径 1，中心在原点
         void createCylinderMesh();      // 单位圆柱：半径 1、高 1，轴向 Z
         void createMesh();              // 预留：<mesh> 需要网格文件加载
         void createGridMesh();          // z=0 的地面 quad，实际图案由片元着色器生成
+        void createAxesMesh();          // 原点出发的 X/Y/Z 三根轴线（GL_LINES）
 
         // 顶点格式固定为 position(3) + normal(3)，上传后生成 VAO/VBO。
         void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
@@ -47,12 +49,17 @@ namespace urdf_renderer::render
         void drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
                       const glm::vec3 &camera_pos, float ground_z);
 
+        // 世界坐标轴：原点出发的红(X)/绿(Y)/蓝(Z) 线段。
+        void drawAxes(const glm::mat4 &view, const glm::mat4 &projection);
+
         unsigned int program_{0};
         unsigned int gridProgram_{0};
+        unsigned int axesProgram_{0};
         MeshBuffers boxMesh_;
         MeshBuffers sphereMesh_;
         MeshBuffers cylinderMesh_;
         MeshBuffers gridMesh_;
+        MeshBuffers axesMesh_;
 
         int uModel_{-1};
         int uView_{-1};
@@ -66,7 +73,8 @@ namespace urdf_renderer::render
         int uAmbient_{-1};
         int uSpecular_{-1};
         int uShininess_{-1};
-
+        
+        //地面网格线渲染需要的参数
         int gModel_{-1};
         int gView_{-1};
         int gProjection_{-1};
@@ -76,5 +84,11 @@ namespace urdf_renderer::render
         int gColorCoarse_{-1};
         int gFadeStart_{-1};
         int gFadeEnd_{-1};
+
+        //坐标轴的坐标变换矩阵和颜色属性
+        int aModel_{-1};
+        int aView_{-1};
+        int aProjection_{-1};
+        int aColor_{-1};
     };
 }
