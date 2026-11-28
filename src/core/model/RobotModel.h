@@ -35,6 +35,11 @@ namespace urdf_renderer::core
         glm::dvec4 rgba{0.20, 0.40, 0.90, 1.0};
     };
 
+    struct Texture
+    {
+        std::string fileName;
+        std::filesystem::path path;
+    };
     struct Origin
     {
         glm::dvec3 xyz{0.0};
@@ -95,6 +100,7 @@ namespace urdf_renderer::core
     {
         std::string name;
         Color color;
+        std::optional<Texture> texture;
     };
 
     struct Visual

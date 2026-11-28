@@ -13,6 +13,12 @@ namespace urdf_renderer::core::detail
 
     namespace
     {
+        // <material> 的内容部分，不关心名字与引用语义
+        struct MaterialBody
+        {
+            std::optional<Color> color;
+            std::optional<Texture> texture;
+        };
         std::optional<Origin> parseOrigin(const XMLElement &origin, ParseContext &ctx, const std::string &path)
         {
             Origin res;
@@ -137,6 +143,57 @@ namespace urdf_renderer::core::detail
             Color res;
             res.rgba = *rgba;
             return res;
+        }
+
+        std::optional<Texture> parseTexture(const XMLElement &texture, ParseContext &ctx, const std::string &path)
+        {
+            auto filename = requiredAttr(texture, "filename");
+            if (!filename)
+            {
+                ctx.error("URDF1603", path, texture.GetLineNum(), "<texture> 缺少 filename 属性");
+                return std::nullopt;
+            }
+
+            Texture res;
+            res.fileName = std::move(*filename);
+            // 与 <mesh> 共用同一套路径规则（package://、file://、相对 base_dir）
+            res.path = resolveMeshPath(res.fileName, ctx, texture.GetLineNum(), path);
+            return res;
+        }
+
+        std::optional<MaterialBody> parseMaterialBody(const XMLElement &material, ParseContext &ctx,
+                                                      const std::string &path)
+        {
+            MaterialBody body;
+
+            if (const XMLElement *color_xml = material.FirstChildElement("color"))
+            {
+                auto color = parseColor(*color_xml, ctx, elementPath(path, "color"));
+                if (!color)
+                    return std::nullopt;
+                body.color = *color;
+            }
+
+            if (const XMLElement *texture_xml = material.FirstChildElement("texture"))
+            {
+                auto texture = parseTexture(*texture_xml, ctx, elementPath(path, "texture"));
+                if (!texture)
+                    return std::nullopt;
+                body.texture = std::move(*texture);
+            }
+
+            return body;
+        }
+
+        Material makeMaterial(std::string name, MaterialBody body)
+        {
+            Material m;
+            m.name = std::move(name);
+            if (body.color)
+                m.color = *body.color;
+            if (body.texture)
+                m.texture = std::move(body.texture);
+            return m;
         }
 
         std::optional<Geometry> parseGeometry(const XMLElement &geometry, ParseContext &ctx, const std::string &path)
@@ -281,32 +338,29 @@ namespace urdf_renderer::core::detail
             return res;
         }
 
-        Material resolveMaterial(const XMLElement &material, ParseContext &ctx, const std::string &path,
-                                 std::map<std::string, Material> &robot_materials)
+        std::optional<Material> resolveMaterial(const XMLElement &material, ParseContext &ctx,
+                                                const std::string &path,
+                                                std::map<std::string, Material> &robot_materials)
         {
             auto name = requiredAttr(material, "name");
             if (!name)
             {
                 ctx.error("URDF1901", path, material.GetLineNum(), "<material> 缺少 name 属性");
-                return {};
+                return std::nullopt;
             }
-            // 已有同名定义：直接复用（urdfdom 语义，先定义者生效，内联颜色被忽略）
+            // 已有同名定义：整份复用（含 texture），先定义者生效，内联内容被忽略
             if (const auto it = robot_materials.find(*name); it != robot_materials.end())
-                return Material{*name, it->second.color};
+                return it->second;
 
-            if (const XMLElement *color_xml = material.FirstChildElement("color"))
-            {
-                auto color = parseColor(*color_xml, ctx, elementPath(path, "color"));
-                if (!color)
-                    return {};
-                // 内联定义按文档顺序注册为全局材质，供后续 link 按名引用
-                robot_materials.emplace(*name, Material{*name, *color});
-                return Material{*name, *color};
-            }
+            auto body = parseMaterialBody(material, ctx, path);
+            if (!body)
+                return std::nullopt;
 
+            if (body->color || body->texture)
+                return robot_materials.emplace(*name, makeMaterial(*name, *body)).first->second;
             ctx.warning("URDF1902", path, material.GetLineNum(),
                         "material '" + *name + "' 未定义，使用默认颜色");
-            return Material{std::move(*name), Color{}};
+            return makeMaterial(std::move(*name), {});
         }
 
         std::optional<Visual> parseVisual(const XMLElement &visual, ParseContext &ctx, const std::string &path,
@@ -340,7 +394,13 @@ namespace urdf_renderer::core::detail
             res.geometry = std::move(*geometry);
 
             if (const XMLElement *material_xml = visual.FirstChildElement("material"))
-                res.material = resolveMaterial(*material_xml, ctx, elementPath(path, "material"), robot_materials);
+            {
+                auto material =
+                    resolveMaterial(*material_xml, ctx, elementPath(path, "material"), robot_materials);
+                if (!material)
+                    return std::nullopt;
+                res.material = std::move(*material);
+            }
 
             return res;
         }
@@ -377,7 +437,6 @@ namespace urdf_renderer::core::detail
             return res;
         }
     }
-
     std::optional<Material> parseMaterial(const XMLElement &material, ParseContext &ctx, const std::string &path)
     {
         reportUnknownChildren(ctx, material, path, {"color", "texture"});
@@ -389,21 +448,10 @@ namespace urdf_renderer::core::detail
             return std::nullopt;
         }
 
-        Material res;
-        res.name = std::move(*name);
-
-        if (const XMLElement *color_xml = material.FirstChildElement("color"))
-        {
-            auto color = parseColor(*color_xml, ctx, elementPath(path, "color"));
-            if (!color)
-                return std::nullopt;
-            res.color = *color;
-        }
-
-        if (const XMLElement *texture_xml = material.FirstChildElement("texture"))
-            ctx.info("URDF1602", path, texture_xml->GetLineNum(), "暂不支持 <texture>，已忽略");
-
-        return res;
+        auto body = parseMaterialBody(material, ctx, path);
+        if (!body)
+            return std::nullopt;
+        return makeMaterial(std::move(*name), std::move(*body));
     }
 
     std::optional<Link> parseLink(const XMLElement &link, ParseContext &ctx,
@@ -567,7 +615,8 @@ namespace urdf_renderer::core::detail
         {
             const std::string name = child->Name();
             const bool is_known = std::any_of(known.begin(), known.end(),
-                                              [&name](const char *item) { return name == item; });
+                                              [&name](const char *item)
+                                              { return name == item; });
             if (!is_known)
                 ctx.info("URDF9001", path, child->GetLineNum(), "忽略未知元素 <" + name + ">");
         }

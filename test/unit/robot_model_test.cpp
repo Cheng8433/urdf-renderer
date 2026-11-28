@@ -429,6 +429,65 @@ namespace urdf_renderer::core
         EXPECT_DOUBLE_EQ(a->visuals[0].material.color.rgba.r, 0.5);
     }
 
+    TEST(RobotModel, ParsesRobotLevelMaterialTexture)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<material name="painted"><texture filename="textures/paint.png"/></material>)"
+            R"(<link name="base"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="painted"/></visual></link>)"));
+        ASSERT_TRUE(result.ok());
+
+        const Material *painted = result.robot->getMaterial("painted");
+        ASSERT_NE(painted, nullptr);
+        ASSERT_TRUE(painted->texture.has_value());
+        EXPECT_EQ(painted->texture->fileName, "textures/paint.png");
+        EXPECT_EQ(painted->texture->path.filename().string(), "paint.png");
+        EXPECT_EQ(painted->texture->path.parent_path().filename().string(), "textures");
+
+        const Link *base = result.robot->getLink("base");
+        ASSERT_NE(base, nullptr);
+        ASSERT_EQ(base->visuals.size(), 1u);
+        ASSERT_TRUE(base->visuals[0].material.texture.has_value());
+        EXPECT_EQ(base->visuals[0].material.texture->fileName, "textures/paint.png");
+    }
+
+    TEST(RobotModel, RegistersInlineTextureForLaterLinks)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<link name="a"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="painted"><texture filename="skin.png"/></material>)"
+            R"(</visual></link>)"
+            R"(<link name="b"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="painted"/></visual></link>)"
+            R"(<joint name="j" type="fixed"><parent link="a"/><child link="b"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+        EXPECT_FALSE(hasDiagnostic(result, "URDF1902"));
+
+        const Material *painted = result.robot->getMaterial("painted");
+        ASSERT_NE(painted, nullptr);
+        ASSERT_TRUE(painted->texture.has_value());
+        EXPECT_EQ(painted->texture->fileName, "skin.png");
+
+        const Link *b = result.robot->getLink("b");
+        ASSERT_NE(b, nullptr);
+        ASSERT_EQ(b->visuals.size(), 1u);
+        ASSERT_TRUE(b->visuals[0].material.texture.has_value());
+        EXPECT_EQ(b->visuals[0].material.texture->fileName, "skin.png");
+    }
+
+    TEST(RobotModel, RejectsTextureWithoutFilename)
+    {
+        const ParseResult result = parseXml(withLinkBody(
+            R"(<visual><geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="m"><texture/></material></visual>)"));
+        EXPECT_FALSE(result.ok());
+        EXPECT_FALSE(result.robot.has_value());
+        EXPECT_TRUE(hasDiagnostic(result, "URDF1603"));
+    }
+
     TEST(RobotModel, DowngradesFloatingJointToFixed)
     {
         const ParseResult result = parseXml(withTwoLinks(
