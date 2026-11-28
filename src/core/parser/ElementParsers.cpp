@@ -282,7 +282,7 @@ namespace urdf_renderer::core::detail
         }
 
         Material resolveMaterial(const XMLElement &material, ParseContext &ctx, const std::string &path,
-                                 const std::map<std::string, Material> &robot_materials)
+                                 std::map<std::string, Material> &robot_materials)
         {
             auto name = requiredAttr(material, "name");
             if (!name)
@@ -290,17 +290,19 @@ namespace urdf_renderer::core::detail
                 ctx.error("URDF1901", path, material.GetLineNum(), "<material> 缺少 name 属性");
                 return {};
             }
+            // 已有同名定义：直接复用（urdfdom 语义，先定义者生效，内联颜色被忽略）
+            if (const auto it = robot_materials.find(*name); it != robot_materials.end())
+                return Material{*name, it->second.color};
 
             if (const XMLElement *color_xml = material.FirstChildElement("color"))
             {
                 auto color = parseColor(*color_xml, ctx, elementPath(path, "color"));
                 if (!color)
                     return {};
-                return Material{std::move(*name), *color};
+                // 内联定义按文档顺序注册为全局材质，供后续 link 按名引用
+                robot_materials.emplace(*name, Material{*name, *color});
+                return Material{*name, *color};
             }
-
-            if (const auto it = robot_materials.find(*name); it != robot_materials.end())
-                return Material{std::move(*name), it->second.color};
 
             ctx.warning("URDF1902", path, material.GetLineNum(),
                         "material '" + *name + "' 未定义，使用默认颜色");
@@ -308,7 +310,7 @@ namespace urdf_renderer::core::detail
         }
 
         std::optional<Visual> parseVisual(const XMLElement &visual, ParseContext &ctx, const std::string &path,
-                                          const std::map<std::string, Material> &robot_materials)
+                                          std::map<std::string, Material> &robot_materials)
         {
             reportUnknownChildren(ctx, visual, path, {"origin", "geometry", "material"});
 
@@ -405,7 +407,7 @@ namespace urdf_renderer::core::detail
     }
 
     std::optional<Link> parseLink(const XMLElement &link, ParseContext &ctx,
-                                  const std::map<std::string, Material> &robot_materials)
+                                  std::map<std::string, Material> &robot_materials)
     {
         auto name = requiredAttr(link, "name");
         if (!name)

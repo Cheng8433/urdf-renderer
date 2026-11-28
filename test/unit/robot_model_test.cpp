@@ -385,6 +385,50 @@ namespace urdf_renderer::core
         EXPECT_DOUBLE_EQ(base->visuals[0].material.color.rgba.b, 0.3);
     }
 
+    TEST(RobotModel, RegistersInlineMaterialForLaterLinks)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<link name="a"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="white"><color rgba="1 1 1 1"/></material>)"
+            R"(</visual></link>)"
+            R"(<link name="b"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="white"/></visual></link>)"
+            R"(<joint name="j" type="fixed"><parent link="a"/><child link="b"/></joint>)"));
+        ASSERT_TRUE(result.ok());
+        EXPECT_FALSE(hasDiagnostic(result, "URDF1902"));
+
+        ASSERT_NE(result.robot->getMaterial("white"), nullptr);
+        EXPECT_DOUBLE_EQ(result.robot->getMaterial("white")->color.rgba.r, 1.0);
+
+        const Link *b = result.robot->getLink("b");
+        ASSERT_NE(b, nullptr);
+        ASSERT_EQ(b->visuals.size(), 1u);
+        EXPECT_EQ(b->visuals[0].material.name, "white");
+        EXPECT_DOUBLE_EQ(b->visuals[0].material.color.rgba.g, 1.0);
+    }
+
+    TEST(RobotModel, InlineMaterialReusesExistingGlobalDefinition)
+    {
+        const ParseResult result = parseXml(wrapRobot(
+            R"(<material name="white"><color rgba="0.5 0.5 0.5 1"/></material>)"
+            R"(<link name="a"><visual>)"
+            R"(<geometry><box size="1 1 1"/></geometry>)"
+            R"(<material name="white"><color rgba="1 1 1 1"/></material>)"
+            R"(</visual></link>)"));
+        ASSERT_TRUE(result.ok());
+
+        // 先定义者生效：内联颜色不覆盖 robot 级定义。
+        ASSERT_NE(result.robot->getMaterial("white"), nullptr);
+        EXPECT_DOUBLE_EQ(result.robot->getMaterial("white")->color.rgba.r, 0.5);
+
+        const Link *a = result.robot->getLink("a");
+        ASSERT_NE(a, nullptr);
+        ASSERT_EQ(a->visuals.size(), 1u);
+        EXPECT_DOUBLE_EQ(a->visuals[0].material.color.rgba.r, 0.5);
+    }
+
     TEST(RobotModel, DowngradesFloatingJointToFixed)
     {
         const ParseResult result = parseXml(withTwoLinks(
