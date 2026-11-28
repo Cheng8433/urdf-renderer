@@ -41,7 +41,7 @@ namespace urdf_renderer::render
         void createGridMesh();          // z=0 的地面 quad，实际图案由片元着色器生成
         void createAxesMesh();          // 原点出发的 X/Y/Z 三根轴线（GL_LINES）
 
-        // 顶点格式固定为 position(3) + normal(3)，上传后生成 VAO/VBO。
+        // 顶点格式固定为 position(3) + normal(3) + uv(2)，上传后生成 VAO/VBO。
         void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
 
         // 网格与实体分开绘制：先铺地面，再画机器人，深度测试保证遮挡关系。

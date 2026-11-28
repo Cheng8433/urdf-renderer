@@ -23,12 +23,16 @@ namespace urdf_renderer::render
         constexpr float kPi = std::numbers::pi;
         constexpr float kHalfHeight = 0.5f; // 单位圆柱的 z 半高
 
-        // 顶点格式统一为 position(3) + normal(3)，与 uploadMesh 的步长一致。
+        // 顶点格式统一为 position(3) + normal(3) + uv(2)，与 uploadMesh 的步长一致。
+        constexpr int kFloatsPerVertex = 8;
+
+        // uv 预留给纹理；网格、坐标轴等无纹理网格使用默认值即可。
         void appendVertex(std::vector<float> &vertices, const glm::vec3 &position,
-                          const glm::vec3 &normal)
+                          const glm::vec3 &normal, const glm::vec2 &uv = glm::vec2(0.0f))
         {
             vertices.insert(vertices.end(), {position.x, position.y, position.z,
-                                             normal.x, normal.y, normal.z});
+                                             normal.x, normal.y, normal.z,
+                                             uv.x, uv.y});
         }
 
         // 着色器源码
@@ -36,18 +40,21 @@ namespace urdf_renderer::render
             #version 330 core
             layout(location = 0) in vec3 a_position;
             layout(location = 1) in vec3 a_normal;
+            layout(location = 2) in vec2 a_uv;
             uniform mat4 u_model;
             uniform mat4 u_view;
             uniform mat4 u_projection;
             uniform mat3 u_normal_matrix;     // transpose(inverse(mat3(model)))
             out vec3 v_world_pos;
             out vec3 v_normal;
+            out vec2 v_uv;
 
             void main()
             {
                 vec4 world = u_model * vec4(a_position, 1.0);
                 v_world_pos = world.xyz;
                 v_normal = u_normal_matrix * a_normal;
+                v_uv = a_uv;
                 gl_Position = u_projection * u_view * world;
             }
             )";
@@ -56,6 +63,7 @@ namespace urdf_renderer::render
             #version 330 core
             in vec3 v_world_pos;
             in vec3 v_normal;
+            in vec2 v_uv;                     // 预留：接入纹理后用于采样
             uniform vec4  u_color;            // 材质基色（漫反射反照率）
             uniform vec3  u_view_pos;
             uniform vec3  u_light_dir;        // 光的传播方向（世界空间）
@@ -313,22 +321,26 @@ namespace urdf_renderer::render
                      static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
                      vertices.data(), GL_STATIC_DRAW);
 
-        // 每个顶点 6 个 float：position(3) + normal(3)
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+        // 每个顶点 8 个 float：position(3) + normal(3) + uv(2)
+        constexpr GLsizei stride = kFloatsPerVertex * static_cast<GLsizei>(sizeof(float));
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
         glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
                               reinterpret_cast<void *>(3 * sizeof(float)));
         glEnableVertexAttribArray(1);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                              reinterpret_cast<void *>(6 * sizeof(float)));
+        glEnableVertexAttribArray(2);
 
         glBindVertexArray(0);
-        mesh.vertexCount = static_cast<int>(vertices.size() / 6);
+        mesh.vertexCount = static_cast<int>(vertices.size() / kFloatsPerVertex);
     }
 
     void Renderer::createBoxMesh()
     {
         // 单位立方体（边长 1，范围 ±0.5）：按 6 个面循环生成，u×v=d 保证从盒外看是逆时针。
         std::vector<float> vertices;
-        vertices.reserve(6 * 6 * 6); // 6 面 × 每面 2 三角形 × 3 顶点
+        vertices.reserve(6 * 6 * kFloatsPerVertex); // 6 面 × 每面 2 三角形 × 3 顶点
 
         for (int axis = 0; axis < 3; ++axis)
         {
@@ -344,18 +356,22 @@ namespace urdf_renderer::render
                 if (sign < 0)
                     std::swap(u, v);
 
-                // 面中心 0.5·d，四角为 ±0.5·u ±0.5·v。
+                // 面中心 0.5·d，四角为 ±0.5·u ±0.5·v；a/b 从 -1 到 1，映射成 [0,1] 的面内 uv。
                 auto corner = [&](float a, float b)
                 {
                     return 0.5f * (d + a * u + b * v);
                 };
+                auto faceUV = [](float a, float b)
+                {
+                    return glm::vec2(0.5f * (a + 1.0f), 0.5f * (b + 1.0f));
+                };
 
-                appendVertex(vertices, corner(-1.0f, -1.0f), d);
-                appendVertex(vertices, corner(1.0f, -1.0f), d);
-                appendVertex(vertices, corner(1.0f, 1.0f), d);
-                appendVertex(vertices, corner(-1.0f, -1.0f), d);
-                appendVertex(vertices, corner(1.0f, 1.0f), d);
-                appendVertex(vertices, corner(-1.0f, 1.0f), d);
+                appendVertex(vertices, corner(-1.0f, -1.0f), d, faceUV(-1.0f, -1.0f));
+                appendVertex(vertices, corner(1.0f, -1.0f), d, faceUV(1.0f, -1.0f));
+                appendVertex(vertices, corner(1.0f, 1.0f), d, faceUV(1.0f, 1.0f));
+                appendVertex(vertices, corner(-1.0f, -1.0f), d, faceUV(-1.0f, -1.0f));
+                appendVertex(vertices, corner(1.0f, 1.0f), d, faceUV(1.0f, 1.0f));
+                appendVertex(vertices, corner(-1.0f, 1.0f), d, faceUV(-1.0f, 1.0f));
             }
         }
         uploadMesh(vertices, boxMesh_);
@@ -367,13 +383,19 @@ namespace urdf_renderer::render
         constexpr int kSlices = 32; // 经度分段：φ 绕 Z 一周
 
         std::vector<float> vertices;
-        vertices.reserve(kStacks * kSlices * 6 * 6);
+        vertices.reserve(kStacks * kSlices * 6 * kFloatsPerVertex);
 
         auto position = [](float theta, float phi)
         {
             return glm::vec3(std::sin(theta) * std::cos(phi),
                              std::sin(theta) * std::sin(phi),
                              std::cos(theta));
+        };
+
+        // 经度 φ 映射到 u、纬度 θ 映射到 v（+Z 极点 v=1，-Z 极点 v=0）。
+        auto uv = [](float theta, float phi)
+        {
+            return glm::vec2(phi / (2.0f * kPi), 1.0f - theta / kPi);
         };
 
         for (int i = 0; i < kStacks; ++i)
@@ -391,12 +413,12 @@ namespace urdf_renderer::render
                 const glm::vec3 d = position(theta0, phi1);
 
                 // 单位球上位置即法线；这个顶点顺序从球外看是逆时针。
-                appendVertex(vertices, a, a);
-                appendVertex(vertices, b, b);
-                appendVertex(vertices, c, c);
-                appendVertex(vertices, a, a);
-                appendVertex(vertices, c, c);
-                appendVertex(vertices, d, d);
+                appendVertex(vertices, a, a, uv(theta0, phi0));
+                appendVertex(vertices, b, b, uv(theta1, phi0));
+                appendVertex(vertices, c, c, uv(theta1, phi1));
+                appendVertex(vertices, a, a, uv(theta0, phi0));
+                appendVertex(vertices, c, c, uv(theta1, phi1));
+                appendVertex(vertices, d, d, uv(theta0, phi1));
             }
         }
 
@@ -408,11 +430,17 @@ namespace urdf_renderer::render
         constexpr int kSegments = 32;
 
         std::vector<float> vertices;
-        vertices.reserve(kSegments * 12 * 6); // 每段：侧面 6 + 两个盖各 3
+        vertices.reserve(kSegments * 12 * kFloatsPerVertex); // 每段：侧面 6 + 两个盖各 3
 
         auto ring = [](float phi)
         {
             return glm::vec3(std::cos(phi), std::sin(phi), 0.0f);
+        };
+
+        // 端盖按圆形平面映射：单位圆 → [0,1]²，圆心为 (0.5, 0.5)。
+        auto capUV = [](const glm::vec3 &p)
+        {
+            return glm::vec2(0.5f * p.x + 0.5f, 0.5f * p.y + 0.5f);
         };
 
         for (int j = 0; j < kSegments; ++j)
@@ -427,23 +455,30 @@ namespace urdf_renderer::render
             const glm::vec3 t0(n0.x, n0.y, kHalfHeight);
             const glm::vec3 t1(n1.x, n1.y, kHalfHeight);
 
-            // 侧面：b0 → b1 → t1 → t0，从圆柱外看是逆时针。
-            appendVertex(vertices, b0, n0);
-            appendVertex(vertices, b1, n1);
-            appendVertex(vertices, t1, n1);
-            appendVertex(vertices, b0, n0);
-            appendVertex(vertices, t1, n1);
-            appendVertex(vertices, t0, n0);
+            // 侧面：b0 → b1 → t1 → t0，从圆柱外看是逆时针；u 沿圆周、v 沿高度。
+            const glm::vec2 uv0(phi0 / (2.0f * kPi), 0.0f);
+            const glm::vec2 uv1(phi1 / (2.0f * kPi), 0.0f);
+            const glm::vec2 uv0_top(uv0.x, 1.0f);
+            const glm::vec2 uv1_top(uv1.x, 1.0f);
+
+            appendVertex(vertices, b0, n0, uv0);
+            appendVertex(vertices, b1, n1, uv1);
+            appendVertex(vertices, t1, n1, uv1_top);
+            appendVertex(vertices, b0, n0, uv0);
+            appendVertex(vertices, t1, n1, uv1_top);
+            appendVertex(vertices, t0, n0, uv0_top);
 
             // 底面法线 -Z：中心 → 下一段 → 当前段。
-            appendVertex(vertices, glm::vec3(0.0f, 0.0f, -kHalfHeight), glm::vec3(0.0f, 0.0f, -1.0f));
-            appendVertex(vertices, b1, glm::vec3(0.0f, 0.0f, -1.0f));
-            appendVertex(vertices, b0, glm::vec3(0.0f, 0.0f, -1.0f));
+            appendVertex(vertices, glm::vec3(0.0f, 0.0f, -kHalfHeight), glm::vec3(0.0f, 0.0f, -1.0f),
+                         glm::vec2(0.5f, 0.5f));
+            appendVertex(vertices, b1, glm::vec3(0.0f, 0.0f, -1.0f), capUV(b1));
+            appendVertex(vertices, b0, glm::vec3(0.0f, 0.0f, -1.0f), capUV(b0));
 
             // 顶面法线 +Z：中心 → 当前段 → 下一段。
-            appendVertex(vertices, glm::vec3(0.0f, 0.0f, kHalfHeight), glm::vec3(0.0f, 0.0f, 1.0f));
-            appendVertex(vertices, t0, glm::vec3(0.0f, 0.0f, 1.0f));
-            appendVertex(vertices, t1, glm::vec3(0.0f, 0.0f, 1.0f));
+            appendVertex(vertices, glm::vec3(0.0f, 0.0f, kHalfHeight), glm::vec3(0.0f, 0.0f, 1.0f),
+                         glm::vec2(0.5f, 0.5f));
+            appendVertex(vertices, t0, glm::vec3(0.0f, 0.0f, 1.0f), capUV(t0));
+            appendVertex(vertices, t1, glm::vec3(0.0f, 0.0f, 1.0f), capUV(t1));
         }
 
         uploadMesh(vertices, cylinderMesh_);
@@ -455,7 +490,7 @@ namespace urdf_renderer::render
         // 生成法线并按文件缓存 GPU 资源，属于下一步工作；draw() 目前跳过 Mesh。
     }
 
-    // 生成背景网格：复用 6 float/顶点的布局，法线对网格着色器没有意义，占位即可。
+    // 生成背景网格：复用统一顶点布局，法线与 uv 对网格着色器没有意义，占位即可。
     void Renderer::createGridMesh()
     {
         constexpr float kHalf = 100.0f; // ±100m
@@ -467,7 +502,7 @@ namespace urdf_renderer::render
         const glm::vec3 d(-kHalf, kHalf, 0.0f);
 
         std::vector<float> vertices;
-        vertices.reserve(6 * 6);
+        vertices.reserve(6 * kFloatsPerVertex);
 
         // 两个三角形，从 +Z 方向看逆时针，与背面剔除设置一致。
         appendVertex(vertices, a, up);
@@ -480,14 +515,14 @@ namespace urdf_renderer::render
         uploadMesh(vertices, gridMesh_);
     }
 
-    // 三根轴线各一条线段，复用 6 float/顶点的布局，法线填 0（轴着色器不读取）。
+    // 三根轴线各一条线段，复用统一顶点布局，法线与 uv 填 0（轴着色器不读取）。
     void Renderer::createAxesMesh()
     {
         const glm::vec3 origin(0.0f);
         const glm::vec3 no_normal(0.0f);
 
         std::vector<float> vertices;
-        vertices.reserve(3 * 2 * 6);
+        vertices.reserve(3 * 2 * kFloatsPerVertex);
 
         appendVertex(vertices, origin, no_normal);
         appendVertex(vertices, glm::vec3(scene::kAxisLength, 0.0f, 0.0f), no_normal);
