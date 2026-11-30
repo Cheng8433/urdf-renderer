@@ -58,7 +58,7 @@
 - URDF 1.0 规范内元素：`robot`、`link`、`joint`、`visual`、`collision`、`inertial`、`material`、`origin`、`geometry`、`limit`、`axis`、`mimic`；
 - 关节类型：`revolute`、`continuous`、`prismatic`、`fixed`；
 - 正向运动学（FK）、世界位姿计算；
-- mesh 加载（STL/OBJ，DAE 视 M1 结论）、颜色材质与纹理（纹理为可选增强）；
+- mesh 加载（STL/OBJ/DAE，统一用 Assimp）、颜色材质与纹理（纹理为可选增强）；
 - OpenGL 实时渲染、轨道相机、Blinn-Phong 光照、关节滑块；
 - CLI：结构导出、校验、离屏截图（支撑自动化测试）；
 - 样例库与测试报告。
@@ -88,7 +88,7 @@
 | FR-04 | 解析 joint 类型、parent/child、origin、axis、limit、mimic | 单测 |
 | FR-05 | 构建连杆树并校验：唯一根、每 link 至多一个父关节、无环、parent≠child | 非法样例全部被拦截并给出原因 |
 | FR-06 | `rpy → R`、`T = T_parent · T_origin · M(q)` 的正向运动学 | 与解析解对照，误差 < 1e-9 |
-| FR-07 | 加载 STL（binary/ascii）、OBJ（DAE 见决策 ADR-004），同一 mesh 去重上传 | 样例渲染无缺失 |
+| FR-07 | 统一用 Assimp 读取 STL（binary/ascii）/ OBJ / DAE 等 mesh 文件（仅启用所需 importer），io 侧归一化为 `MeshData`；同一 mesh 按路径去重上传 | STL/OBJ/DAE 样例均能渲染，无缺失 |
 | FR-08 | 材质：`<color rgba>` 与 robot 级 `<material>` 引用；纹理可选 | 颜色正确，缺少纹理时降级为颜色 |
 | FR-09 | 渲染 visual 几何；collision 可切换为半透明/线框；坐标轴、地面网格 | 目视 + 截图 |
 | FR-10 | 轨道相机：旋转（左键）、平移（右键/中键）、缩放（滚轮）、双击聚焦、视角重置 | 交互验收清单 |
@@ -128,13 +128,13 @@
 | ADR-001 | 主技术栈 C++20 + OpenGL 3.3 Core + GLFW + GLAD + GLM + Dear ImGui | 贴合任务书第 4 条；核心算法与管线可控；性能满足 NFR-01 | **待 M1 门禁确认** |
 | ADR-002 | 数学用 GLM，但自研 Origin/Transform 组合、法线矩阵、相机、着色器 | 不重复实现矩阵乘法，同时保留"位姿矩阵与变换"的设计内容 | 已定 |
 | ADR-003 | XML 解析用 tinyxml2 11 | 单文件、API 简单；XML 语法错误自带行列号，元素节点也记录 `GetLineNum()`（无需 `TINYXML2_DEBUG`），诊断可同时给出元素路径与行号 | 已定 |
-| ADR-004 | STL 自研加载；OBJ 用 tinyobjloader；DAE 用 Assimp（若依赖引入顺利） | 减少重依赖；Assimp 仅在 DAE 需要时启用 | 待 M1 spike |
+| ADR-004 | mesh 解析统一用 Assimp（裁剪为仅启用 STL/OBJ/DAE importer，关闭导出、工具、测试与样例） | DAE 是样例覆盖的硬需求；单依赖统一覆盖多种格式，避免 STL/OBJ/DAE 三套解析与 tinyobjloader+Assimp 双依赖；归一化（三角化、补法线/UV、单位与坐标轴转换）仍由 io 适配层实现 | 已定（2026-11-30） |
 | ADR-005 | UI 用 Dear ImGui + 原生文件对话框 | 集成成本远低于 Qt；毕设不需要复杂界面 | 已定 |
 | ADR-006 | 测试用 GoogleTest（gtest + gtest_main）+ 自研截图脚本 | 生态与资料最广、`gtest_discover_tests` 与 ctest 集成成熟；截图脚本复用 `--screenshot` | 已定（2026-11-05 由 Catch2 改定） |
 
 ### 4.3 依赖与体积
 
-依赖通过 CMake FetchContent 按固定 tag 拉取，统一缓存在仓库根 `.deps/`（已被忽略，mingw/msvc 预设共用）；GLM、tinyxml2、spdlog、GoogleTest 均走此机制。**依赖缓存与 build 目录放 E: 盘**（系统盘剩余空间紧张）。预估：GLFW/GLM/ImGui/tinyxml2/tinyobjloader/stb/GoogleTest < 100 MB；Assimp 构建产物 ≈ 300–500 MB。M1 结束时把实际体积写回本节。
+依赖通过 CMake FetchContent 按固定 tag 拉取，统一缓存在仓库根 `.deps/`（已被忽略，mingw/msvc 预设共用）；GLM、tinyxml2、spdlog、GoogleTest 均走此机制。**依赖缓存与 build 目录放 E: 盘**（系统盘剩余空间紧张）。预估：GLFW/GLM/ImGui/tinyxml2/stb/GoogleTest < 100 MB；Assimp 构建产物 ≈ 300–500 MB。M1 结束时把实际体积写回本节。
 
 ---
 
@@ -168,7 +168,7 @@
 | `core/diagnostic` | 结构化诊断记录 | `Diagnostic`、`Severity` | 2、3 |
 | `core/validate` | 树结构、引用、重名等结构合法性检查 | `validate(const RobotModel&, std::vector<Diagnostic>&)` | 2、3 |
 | `core/kinematics` | rpy、变换组合、FK、世界矩阵 | `rpy_to_R`、`axis_angle`、`make_T`；FK 待实现 | 2、4 |
-| `io/mesh` | 三角网格读取与归一化 | `MeshData`、`loadStl`、`loadObj` | 4 |
+| `io` | 三角网格与贴图读取、归一化、按路径缓存 | `ResourceLoader`、`MeshLoader`、`ImageLoader`、`MeshData`、`ImageData` | 4 |
 | `render/*` | 着色器、VAO/VBO、相机、光照 | `Renderer`、`Camera`、`Shader` | 4、5 |
 | `app/*` | 启动、命令行、场景状态、主循环 | `App`、`Options` | 4、5 |
 | `ui/*` | 面板与交互状态 | `UiState`、`drawPanels` | 5 |
@@ -405,7 +405,7 @@ urdf-renderer [options] <model.urdf>
 | `rpy` | 0/90/45°、组合角 | 与手算矩阵逐元素误差 < 1e-12 |
 | `fk` | 单关节、两连杆平面臂、prismatic | 末端位置与解析解误差 < 1e-9 |
 | `invariant` | 随机 q 下刚体保距 | 距离变化 < 1e-9 |
-| `mesh_io` | STL binary/ascii、OBJ、坏文件 | 顶点/索引数、AABB |
+| `mesh_io` | STL binary/ascii、OBJ、DAE、坏文件 | 顶点/索引数、AABB |
 | `package_path` | package://、file://、相对路径 | 解析出的绝对路径存在 |
 | `validate` | 各类非法结构 | 诊断代码与级别 |
 
@@ -474,14 +474,14 @@ gantt
 
 - [x] 读取任务书，提炼范围与验收口径；
 - [x] 生成 README.md 与 docs/PLAN.md；
-- [ ] 确认技术路线（ADR-001）与是否支持 DAE；
+- [x] 确认技术路线（ADR-001）与是否支持 DAE（已定：支持，统一用 Assimp，见 ADR-004）；
 - [ ] 目录骨架、CMakePresets 草案、`.clang-format`；
 - [x] 在 E: 盘准备依赖缓存（`.deps/`）与样例目录。
 
 **M1（11-09 — 11-29）**
 
 - W1：格式调研报告框架；配置 VS2022/CMake/Ninja 与 FetchContent 依赖；跑通 GLFW + GLAD + ImGui 窗口；
-- W2：相机 + 光照 + 三角面 demo；STL/OBJ/DAE 加载 spike；确定 ADR-001/004；
+- W2：相机 + 光照 + 三角面 demo；STL/OBJ/DAE 加载 spike；确定 ADR-001/004（均已定）；
 - W3：URDF 规范精读（元素、rpy、joint 语义），写"位姿约定"草稿；demo 迭代为可旋转机器人占位盒；
 - 门禁：demo 在目标机 60 fps、依赖体积记录在案，否则启动备选方案评估（见风险 R1）。
 
@@ -534,7 +534,7 @@ gantt
 | ID | 风险 | 概率 | 影响 | 对策 | 触发条件 |
 |----|------|------|------|------|----------|
 | R1 | 构建环境（依赖拉取/Assimp/驱动）拖垮进度 | 中 | 高 | 依赖锁版本、装 E: 盘、M1 第 1 周即跑通最小 demo；备选 Python+ModernGL 仅用于验证算法，不换主栈 | M1 W1 结束仍无法出窗口 |
-| R2 | DAE/纹理/材质兼容性差 | 高 | 中 | 先 STL/OBJ；DAE 缺失时降级为纯色；样例优先选 STL 模型 | Assimp spike 失败 |
+| R2 | DAE/纹理/材质兼容性差 | 高 | 中 | 统一走 Assimp；解析失败时该 mesh 降级为纯色占位并告警；样例先跑通 STL/OBJ | Assimp 解析 DAE 样例失败 |
 | R3 | rpy/坐标约定错误导致模型姿势诡异 | 中 | 中 | 单测对照解析解；画坐标轴；用已知对称模型目视校验；论文写清推导 | FK 单测失败 |
 | R4 | 性能不达标（大模型掉帧） | 中 | 中 | mesh 去重、合批、纹理延迟加载、视锥剔除、LOD（可选）；先测后优 | M5 W1 基准低于目标 50% |
 | R5 | 时间冲突（课程/考研/实习/春节） | 高 | 高 | 里程碑留缓冲；MVP 优先级：解析 → FK → 基础渲染 → 旋转缩放 → 其余 | 连续两周进度 < 50% |
@@ -609,7 +609,7 @@ gantt
 - ROS `urdf_tutorial`：<https://wiki.ros.org/urdf/Tutorials>
 - LearnOpenGL：<https://learnopengl.com/>（相机、光照、模型加载）
 - GLM：<https://github.com/g-truc/glm>；GLFW：<https://www.glfw.org/>；GLAD：<https://glad.dav1d.de/>
-- tinyxml2：<https://github.com/leethomason/tinyxml2>；tinyobjloader：<https://github.com/tinyobjloader/tinyobjloader>
+- tinyxml2：<https://github.com/leethomason/tinyxml2>；Assimp：<https://github.com/assimp/assimp>
 - Dear ImGui：<https://github.com/ocornut/imgui>；GoogleTest：<https://github.com/google/googletest>
 - 样例模型：ros-industrial/universal_robot、franka_description、bullet3/data、drake examples（使用时核对许可证）
 
@@ -619,7 +619,7 @@ gantt
 
 | # | 问题 | 影响 | 决策截止 |
 |---|------|------|----------|
-| Q1 | 是否支持 DAE（Assimp）与纹理 | 依赖体积、样例覆盖面 | M1 W2 |
+| Q1 | ~~是否支持 DAE（Assimp）与纹理~~ 已定：支持，mesh 统一用 Assimp（见 ADR-004） | — | 已定（2026-11-30） |
 | Q2 | 是否需要关节动画播放（时间轴） | UI 复杂度、论文加分项 | M4 前 |
 | Q3 | 是否实现 open3d 对照版本用于论文对比 | 额外 1–2 周 | M5 前 |
 | Q4 | 是否需要导出图片/录屏功能 | 演示与论文素材 | M4 |

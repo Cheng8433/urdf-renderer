@@ -53,6 +53,7 @@ endif()
 add_subdirectory(core)
 add_subdirectory(io)
 add_subdirectory(log)
+add_subdirectory(utils)
 
 # 前端层：cli 只依赖 core/log（无 GPU 也能跑）；render 提供窗口/GL，ui 提供面板。
 add_subdirectory(scene)

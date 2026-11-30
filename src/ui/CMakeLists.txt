@@ -17,7 +17,6 @@ set(NFD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(NFD_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(nativefiledialog_extended)
 
-
 add_library(imgui STATIC
   ${imgui_SOURCE_DIR}/imgui.cpp
   ${imgui_SOURCE_DIR}/imgui_draw.cpp
@@ -39,4 +38,4 @@ target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 # urdf_core 用于读取 RobotModel；头文件里只做前置声明。
 add_library(urdf_ui STATIC ui_layer.cpp ui_layer.h)
 target_include_directories(urdf_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core nfd urdf_scene)
+target_link_libraries(urdf_ui PUBLIC imgui PRIVATE urdf_core nfd urdf_scene urdf_utils)
