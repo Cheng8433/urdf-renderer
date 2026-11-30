@@ -49,8 +49,9 @@ if(NOT TARGET tinyxml2::tinyxml2)
   message(FATAL_ERROR "tinyxml2::tinyxml2 目标不存在：系统包与 FetchContent 都失败了")
 endif()
 
-# 库层：core 与 log 被两个可执行文件共用。
+# 库层：core / io / log 被两个可执行文件共用。
 add_subdirectory(core)
+add_subdirectory(io)
 add_subdirectory(log)
 
 # 前端层：cli 只依赖 core/log（无 GPU 也能跑）；render 提供窗口/GL，ui 提供面板。
