@@ -1,5 +1,7 @@
 #include "render.h"
 #include "kinematics/Transform.h"
+#include "ResourceLoader.h"
+#include "Log.h"
 // GLAD 必须先于 GLFW，并禁用 GLFW 自带 GL 头，避免与加载器冲突。
 #define GLFW_INCLUDE_NONE
 #include <glad/gl.h>
@@ -227,6 +229,7 @@ namespace urdf_renderer::render
     }
 
     Renderer::Renderer()
+        : resourceLoader_(std::make_unique<io::ResourceLoader>())
     {
         // 上下文由 Window 先创建，App 的成员顺序保证了这里可以安全调用 GL。
         glClearColor(kClearColor[0], kClearColor[1], kClearColor[2], kClearColor[3]);
@@ -253,6 +256,8 @@ namespace urdf_renderer::render
     {
         auto destroy = [](MeshBuffers &mesh)
         {
+            if (mesh.ebo)
+                glDeleteBuffers(1, &mesh.ebo);
             if (mesh.vbo)
                 glDeleteBuffers(1, &mesh.vbo);
             if (mesh.vao)
@@ -263,6 +268,9 @@ namespace urdf_renderer::render
         destroy(cylinderMesh_);
         destroy(gridMesh_);
         destroy(axesMesh_);
+        for (auto &[path, mesh] : meshCache_)
+            if (mesh)
+                destroy(*mesh);
         if (program_)
             glDeleteProgram(program_);
         if (gridProgram_)
@@ -334,6 +342,40 @@ namespace urdf_renderer::render
 
         glBindVertexArray(0);
         mesh.vertexCount = static_cast<int>(vertices.size() / kFloatsPerVertex);
+    }
+
+    void Renderer::uploadIndexedMesh(const io::MeshData &data, MeshBuffers &mesh)
+    {
+        glGenVertexArrays(1, &mesh.vao);
+        glGenBuffers(1, &mesh.vbo);
+        glGenBuffers(1, &mesh.ebo);
+        glBindVertexArray(mesh.vao);
+
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+        glBufferData(GL_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(data.vertices.size() * sizeof(io::MeshVertex)),
+                     data.vertices.data(), GL_STATIC_DRAW);
+
+        // 与 uploadMesh 相同的 8 float 布局；MeshVertex 是紧密排列的 POD。
+        constexpr GLsizei stride = kFloatsPerVertex * static_cast<GLsizei>(sizeof(float));
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
+                              reinterpret_cast<void *>(3 * sizeof(float)));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                              reinterpret_cast<void *>(6 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+
+        // EBO 在 VAO 绑定期间设置，索引缓冲的绑定会记录在 VAO 里。
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                     static_cast<GLsizeiptr>(data.indices.size() * sizeof(std::uint32_t)),
+                     data.indices.data(), GL_STATIC_DRAW);
+
+        glBindVertexArray(0);
+        mesh.vertexCount = static_cast<int>(data.vertices.size());
+        mesh.indexCount = static_cast<int>(data.indices.size());
     }
 
     void Renderer::createBoxMesh()
@@ -484,10 +526,23 @@ namespace urdf_renderer::render
         uploadMesh(vertices, cylinderMesh_);
     }
 
-    void Renderer::createMesh()
+    const Renderer::MeshBuffers *Renderer::createMesh(const std::filesystem::path &resolvedPath)
     {
-        // 暂无实现：URDF 的 <mesh> 只给出文件名，需要先加载 OBJ/STL 等文件、
-        // 生成法线并按文件缓存 GPU 资源，属于下一步工作；draw() 目前跳过 Mesh。
+        const std::string key = resolvedPath.lexically_normal().string();
+        if (const auto it = meshCache_.find(key); it != meshCache_.end())
+            return it->second.get(); // 失败时为 nullptr
+
+        const auto result = resourceLoader_->loadMesh(resolvedPath);
+        if (!result.ok())
+        {
+            spdlog::warn("mesh 加载失败: {} ({})", key, result.message);
+            meshCache_.emplace(key, nullptr); // 记住失败，避免每帧重试
+            return nullptr;
+        }
+
+        auto buffers = std::make_unique<MeshBuffers>();
+        uploadIndexedMesh(**result.value, *buffers);
+        return meshCache_.emplace(key, std::move(buffers)).first->second.get();
     }
 
     // 生成背景网格：复用统一顶点布局，法线与 uv 对网格着色器没有意义，占位即可。
@@ -686,7 +741,14 @@ namespace urdf_renderer::render
                         break;
                     }
                     case core::Geomtype::Mesh:
-                        continue; // TODO: <mesh> 需要网格文件加载
+                    {
+                        const auto &mesh_geom = std::get<core::MeshGeometry>(visual.geometry.shape);
+                        mesh = createMesh(mesh_geom.resolved);
+                        if (mesh == nullptr)
+                            continue; // 文件缺失或解析失败：跳过该 visual
+                        scale = glm::vec3(mesh_geom.scale);
+                        break;
+                    }
                     }
 
                     model_mat = glm::scale(model_mat, scale);
@@ -699,7 +761,10 @@ namespace urdf_renderer::render
                     glUniform4fv(uColor_, 1, glm::value_ptr(color));
 
                     glBindVertexArray(mesh->vao);
-                    glDrawArrays(GL_TRIANGLES, 0, mesh->vertexCount);
+                    if (mesh->indexCount > 0)
+                        glDrawElements(GL_TRIANGLES, mesh->indexCount, GL_UNSIGNED_INT, nullptr);
+                    else
+                        glDrawArrays(GL_TRIANGLES, 0, mesh->vertexCount);
                 }
             }
         }

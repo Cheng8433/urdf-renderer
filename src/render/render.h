@@ -5,9 +5,18 @@
 
 #include <glm/glm.hpp>
 
+#include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+// 只在实现里用：头文件不暴露 io 的类型，避免 render 的消费者被迫依赖 urdf_io。
+namespace urdf_renderer::io
+{
+    class ResourceLoader;
+    struct MeshData;
+}
 
 namespace urdf_renderer::render
 {
@@ -28,7 +37,9 @@ namespace urdf_renderer::render
         {
             unsigned int vao{0};
             unsigned int vbo{0};
-            int vertexCount{0}; // 顶点数，供 glDrawArrays 使用
+            unsigned int ebo{0}; // 仅文件网格有索引；程序化网格为 0
+            int vertexCount{0};  // 顶点数，供 glDrawArrays 使用
+            int indexCount{0};   // 索引数，>0 时用 glDrawElements
         };
 
         void createShaderProgram();     // 实体几何的着色器（编译 + 链接 + 取 uniform 位置）
@@ -37,12 +48,16 @@ namespace urdf_renderer::render
         void createBoxMesh();           // 单位立方体：边长 1，中心在原点
         void createSphereMesh();        // 单位球：半径 1，中心在原点
         void createCylinderMesh();      // 单位圆柱：半径 1、高 1，轴向 Z
-        void createMesh();              // 预留：<mesh> 需要网格文件加载
+
+        const MeshBuffers *createMesh(const std::filesystem::path &resolvedPath);
+        
         void createGridMesh();          // z=0 的地面 quad，实际图案由片元着色器生成
         void createAxesMesh();          // 原点出发的 X/Y/Z 三根轴线（GL_LINES）
 
         // 顶点格式固定为 position(3) + normal(3) + uv(2)，上传后生成 VAO/VBO。
         void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
+        // 文件网格带索引，额外生成 EBO；顶点布局与 uploadMesh 相同。
+        void uploadIndexedMesh(const io::MeshData &data, MeshBuffers &mesh);
 
         // 网格与实体分开绘制：先铺地面，再画机器人，深度测试保证遮挡关系。
         // ground_z：地面在世界坐标中的 z 高度（跟随模型包围盒最低点）。
@@ -60,6 +75,10 @@ namespace urdf_renderer::render
         MeshBuffers cylinderMesh_;
         MeshBuffers gridMesh_;
         MeshBuffers axesMesh_;
+
+        // 文件网格：CPU 数据由 ResourceLoader 按路径缓存，这里缓存 GPU 资源。
+        std::unique_ptr<io::ResourceLoader> resourceLoader_;
+        std::unordered_map<std::string, std::unique_ptr<MeshBuffers>> meshCache_;
 
         int uModel_{-1};
         int uView_{-1};

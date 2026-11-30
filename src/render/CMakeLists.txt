@@ -23,5 +23,6 @@ add_library(urdf_render STATIC
 target_include_directories(urdf_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # GLFW / GLAD / OpenGL 只在 render 内部使用，按私有依赖链接。
+# urdf_io 负责 mesh 文件加载（render 只消费 CPU 数据并上传 GPU），urdf_log 提供 spdlog。
 # OpenGL::GL 是目录作用域的导入目标，find_package 放在顶层 CMakeLists。
-target_link_libraries(urdf_render PRIVATE glfw glad OpenGL::GL urdf_scene urdf_core)
+target_link_libraries(urdf_render PRIVATE glfw glad OpenGL::GL urdf_scene urdf_core urdf_io urdf_log)
