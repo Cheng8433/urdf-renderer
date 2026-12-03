@@ -50,7 +50,8 @@ namespace
 
     // 所有 visual 世界包围盒的最低点，作为地面网格高度。
     // 几何体以自身 origin 为中心，旋转后最低点各不相同，这里逐类型求精确值；
-    // <mesh> 尚未渲染，不参与包围盒。无 visual 时返回 0。
+    // <mesh> 的尺寸要解析模型文件才知道，这一层拿不到 MeshData，暂不参与包围盒。
+    // 无 visual 时返回 0。
     double computeGroundZ(const core::RobotModel &model,
                           const std::unordered_map<std::string, glm::dmat4> &world)
     {
@@ -103,6 +104,7 @@ namespace
                     break;
                 }
                 case core::Geomtype::Mesh:
+                    // 见函数头注释：文件网格暂不参与包围盒，地面可能与其相交。
                     continue;
                 }
             }
@@ -161,22 +163,35 @@ namespace urdf_renderer::app
         state_.groundZ = static_cast<float>(computeGroundZ(
             model_, core::kinematics::computeWorldTransforms(model_, state_.jointPositions)));
 
-        // 渲染器目前只绘制 box；统计其余几何体，避免“加载成功但看不见”无从判断。
+        // 按几何类型统计 visual，便于判断模型是否真的被画出来。
         std::size_t boxVisuals = 0;
-        std::size_t otherVisuals = 0;
+        std::size_t sphereVisuals = 0;
+        std::size_t cylinderVisuals = 0;
+        std::size_t meshVisuals = 0;
         for (const auto &entry : model_.links)
         {
             for (const auto &visual : entry.second.visuals)
             {
-                if (core::getGeometryType(visual.geometry) == core::Geomtype::Box)
+                switch (core::getGeometryType(visual.geometry))
+                {
+                case core::Geomtype::Box:
                     ++boxVisuals;
-                else
-                    ++otherVisuals;
+                    break;
+                case core::Geomtype::Sphere:
+                    ++sphereVisuals;
+                    break;
+                case core::Geomtype::Cylinder:
+                    ++cylinderVisuals;
+                    break;
+                case core::Geomtype::Mesh:
+                    ++meshVisuals;
+                    break;
+                }
             }
         }
-        spdlog::info("模型 {} 加载成功: links={}, joints={}, box visuals={}, 其他 visuals={}",
+        spdlog::info("模型 {} 加载成功: links={}, joints={}, visuals box={} sphere={} cylinder={} mesh={}",
                      model_.name, model_.links.size(), model_.joints.size(), boxVisuals,
-                     otherVisuals);
+                     sphereVisuals, cylinderVisuals, meshVisuals);
     }
     int App::run()
     {
