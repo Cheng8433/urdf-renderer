@@ -44,6 +44,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 enable_testing()
 
+# 为可执行文件注入版本与构建日期；版本号唯一来源是上面的 project(VERSION)。
+function(urdf_add_build_info target)
+  string(TIMESTAMP URDF_RENDERER_BUILD_DATE "%Y-%m-%d")
+  target_compile_definitions(${target} PRIVATE
+    URDF_RENDERER_VERSION="${PROJECT_VERSION}"
+    URDF_RENDERER_BUILD_DATE="${URDF_RENDERER_BUILD_DATE}")
+endfunction()
+
 # OpenGL::GL 是导入目标，作用域为当前目录及其子目录；
 find_package(OpenGL REQUIRED)
 
