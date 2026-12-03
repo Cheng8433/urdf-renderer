@@ -47,5 +47,6 @@ enable_testing()
 # OpenGL::GL 是导入目标，作用域为当前目录及其子目录；
 find_package(OpenGL REQUIRED)
 
+add_subdirectory(third_party)
 add_subdirectory(src)
 add_subdirectory(test)

@@ -36,4 +36,4 @@ add_library(urdf_io STATIC
 
 target_include_directories(urdf_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_link_libraries(urdf_io PUBLIC glm::glm urdf_utils PRIVATE assimp::assimp)
+target_link_libraries(urdf_io PUBLIC glm::glm urdf_utils PRIVATE assimp::assimp stb::stb_image)
