@@ -1,4 +1,4 @@
-#include "log.h"
+#include "Log.h"
 #include "app.h"
 #include <exception>
 #include <iostream>
