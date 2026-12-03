@@ -2,11 +2,33 @@ cmake_minimum_required(VERSION 3.25)
 # C 语言供第三方 GLAD 的 gl.c 使用。
 project(urdf-renderer VERSION 0.1.0 LANGUAGES C CXX)
 
-# 依赖源码统一放仓库根的 .deps/（被 .gitignore 忽略，msvc/mingw 预设共用，不用每个 build 目录重下一份）
-set(FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/.deps" CACHE PATH "FetchContent download root")
+# 依赖的下载/解压与编译产物默认放各自 build 目录的 _deps/：
+# 不同编译器（MSVC/MinGW）与配置（Debug/Release）的 .obj/.lib 互不兼容，不能共用构建树。
+set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/_deps" CACHE PATH "FetchContent 下载/构建根目录" FORCE)
+
+# 若仓库根的 .deps/ 里已有旧版下载并解压的源码，直接复用，避免重复下载；
+# 只复用源码，编译产物仍由各 build 目录独立生成。
+set(_urdf_shared_deps "${CMAKE_SOURCE_DIR}/.deps")
+foreach(_urdf_dep tinyxml2 glm spdlog assimp glfw imgui nativefiledialog_extended googletest)
+  if(EXISTS "${_urdf_shared_deps}/${_urdf_dep}-src")
+    string(TOUPPER "${_urdf_dep}" _urdf_dep_upper)
+    set(FETCHCONTENT_SOURCE_DIR_${_urdf_dep_upper} "${_urdf_shared_deps}/${_urdf_dep}-src")
+    unset(_urdf_dep_upper)
+  endif()
+endforeach()
+unset(_urdf_shared_deps)
+unset(_urdf_dep)
 
 if(MSVC)
-  add_compile_options(/utf-8)
+  # /utf-8 等价于 /source-charset:utf-8 + /execution-charset:utf-8。
+  # 写进 CMAKE_*_FLAGS 而不是 add_compile_options，是为了让 Assimp 等依赖的
+  # CMake 检查（只看 CMAKE_CXX_FLAGS）能看到它，避免再加一遍 /source-charset 触发 D8016。
+  if(NOT CMAKE_CXX_FLAGS MATCHES "/utf-8")
+    string(APPEND CMAKE_CXX_FLAGS " /utf-8")
+  endif()
+  if(NOT CMAKE_C_FLAGS MATCHES "/utf-8")
+    string(APPEND CMAKE_C_FLAGS " /utf-8")
+  endif()
 
   if(NOT DEFINED ENV{INCLUDE})
     message(WARNING
