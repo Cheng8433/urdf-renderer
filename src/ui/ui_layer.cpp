@@ -15,6 +15,7 @@
 #include <GLFW/glfw3.h>
 #include <stdexcept>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <system_error>
 #include <string>
