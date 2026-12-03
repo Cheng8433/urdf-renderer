@@ -566,14 +566,9 @@ namespace urdf_renderer::render
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         // URDF 是 Z-up；相机可交互
-        const scene::OrbitCamera &cam = state.camera;
-        const glm::vec3 eye = scene::orbitEye(cam);
-        const glm::mat4 view = glm::lookAt(
-            eye,
-            cam.target,
-            glm::vec3(0.0f, 0.0f, 1.0f)); // up
-        const glm::mat4 projection = glm::perspective(
-            glm::radians(45.0f), aspect, 0.01f, 500.0f); // far 需大于相机最大距离 100m
+        const glm::vec3 eye = scene::orbitEye(state.camera);
+        const glm::mat4 view = scene::viewMatrix(state.camera);
+        const glm::mat4 projection = scene::projectionMatrix(aspect);
 
         // 先铺地面网格与坐标轴（各自切换着色器后会切回），再画机器人。
         if (state.showGrid)

@@ -3,6 +3,7 @@
 #include <string>
 #include <unordered_map>
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 namespace urdf_renderer::scene
 {
     // 相机视角参数状态
@@ -54,5 +55,22 @@ namespace urdf_renderer::scene
                                            std::cos(p) * std::cos(y),
                                            std::cos(p) * std::sin(y),
                                            std::sin(p));
+    }
+
+    // 相机投影参数：渲染器画 3D 场景、界面层把轴端点贴到屏幕，两边必须完全一致。
+    inline constexpr float kFovDegrees = 45.0f;
+    inline constexpr float kNearPlane = 0.01f;
+    inline constexpr float kFarPlane = 500.0f; // 需大于相机最大距离 100m
+
+    inline glm::mat4 viewMatrix(const OrbitCamera &camera)
+    {
+        return glm::lookAt(orbitEye(camera), camera.target, glm::vec3(0.0f, 0.0f, 1.0f));
+    }
+
+    // aspect <= 0（窗口最小化）时按 1 处理，避免投影矩阵出现除零或 NaN。
+    inline glm::mat4 projectionMatrix(float aspect)
+    {
+        const float safeAspect = aspect > 0.0f ? aspect : 1.0f;
+        return glm::perspective(glm::radians(kFovDegrees), safeAspect, kNearPlane, kFarPlane);
     }
 }

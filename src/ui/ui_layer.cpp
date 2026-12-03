@@ -10,7 +10,6 @@
 #include "kinematics/Transform.h"
 #include "model/RobotModel.h"
 
-#include <glm/gtc/matrix_transform.hpp>
 // 后端只需要窗口句柄，不需要 GL 头；避免 GLFW 引入与项目加载器冲突的 GL 定义。
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
@@ -379,12 +378,10 @@ namespace urdf_renderer::ui
         if (screen_size.x <= 0.0f || screen_size.y <= 0.0f)
             return;
 
-        // 与 Renderer::draw 用同一组相机参数，投影结果才能和 3D 轴线对齐。
+        // 与 Renderer::draw 共用 scene::viewMatrix / projectionMatrix，投影结果才能和 3D 轴线对齐。
         const float aspect = screen_size.x / screen_size.y;
-        const glm::vec3 eye = scene::orbitEye(state.camera);
-        const glm::mat4 view = glm::lookAt(eye, state.camera.target, glm::vec3(0.0f, 0.0f, 1.0f));
-        const glm::mat4 projection =
-            glm::perspective(glm::radians(45.0f), aspect, 0.01f, 500.0f);
+        const glm::mat4 view = scene::viewMatrix(state.camera);
+        const glm::mat4 projection = scene::projectionMatrix(aspect);
         const glm::mat4 view_projection = projection * view;
 
         const glm::vec3 tips[3] = {
