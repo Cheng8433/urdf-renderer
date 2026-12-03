@@ -21,7 +21,7 @@
 | OpenGL 加载 | GLAD                                  | 生成 3.3 core 加载器                                                      |
 | 数学        | GLM                                   | 提供矩阵/向量**运算**；变换链、坐标约定、法线矩阵、相机由本项目实现 |
 | 纹理        | stb_image                             |                                                                           |
-| 模型加载    | 自研 STL/OBJ 加载器；Assimp（可选）   | DAE/纹理材质兜底                                                          |
+| 模型加载    | Assimp 6.0.6                          | 统一解析 STL / OBJ / DAE；仅启用这三个 importer                           |
 | GUI         | Dear ImGui（docking 分支）            | 比 Qt 集成成本低，目前先用着                                              |
 | 测试        | GoogleTest（gtest + gtest_main）      | 单元测试 + CLI 集成测试（ctest）                                          |
 | 平台        | Windows 10/11 x64                     | 开发主力环境                                                              |
@@ -29,7 +29,7 @@
 注释：
  （1）**不重复造轮子**：4×4 矩阵乘法、向量运算使用 GLM，论文中讲清原理即可，不手搓数值库。
 
- （2）**依赖获取（2026-11-06 起）**：GLM 1.0.3、tinyxml2 11.0.0、spdlog 1.17.0、GoogleTest 1.15.2、GLFW 3.4 全部由 CMake `FetchContent` 在首次配置时自动下载并编译，统一缓存于仓库根 `.deps/`（mingw/msvc 预设共用），无需手动装包；若系统里已有对应 CMake 包（如 `glm::glm`）则优先使用。GLAD 2 没有可链接的发布物，只有 Python 生成器，因此按固定参数（`gl:core=3.3`、`--reproducible`）生成的加载器源码直接入库 `third_party/glad/`，构建不依赖 Python 与网络，重新生成方法见该目录 README。首次配置需要网络，之后可离线增量构建。
+ （2）**依赖获取**：GLM 1.0.3、tinyxml2 11.0.0、spdlog 1.17.0、Assimp 6.0.6、GLFW 3.4、Dear ImGui（docking）、nativefiledialog-extended、GoogleTest 1.15.2 均由 CMake `FetchContent` 首次配置时自动下载并编译；若系统里已有对应 CMake 包（如 `glm::glm`）则优先使用。下载与编译产物默认放在各自的 build 目录（`<build>/_deps/`），因为 MSVC 与 MinGW 的 `.obj/.lib` 互不兼容；若仓库根 `.deps/*-src` 存在，则复用其中的已解压源码、避免重复下载。GLAD 2 没有可链接的发布物，只有 Python 生成器，因此按固定参数（`gl:core=3.3`、`--reproducible`）生成的加载器源码直接入库 `third_party/glad/`；stb_image 单头文件同样入库 `third_party/stb/`。首次配置需要网络，之后可离线增量构建。
 
 ## 3. 目录结构
 
@@ -48,17 +48,23 @@ urdf-renderer/
 │  │  ├─ model/                # RobotModel / Link / Joint / Geometry / Material
 │  │  ├─ parser/               # UrdfParser、XML 工具、元素解析
 │  │  ├─ validate/             # 树结构、引用、重名校验
-│  │  └─ kinematics/           # Transform.h（rpy、齐次变换；FK 待实现）
-│  ├─ io/                      # 规划：mesh、纹理加载
-│  ├─ render/                  # urdf_render：GLFW/GLAD、Window；Renderer 待实现
-│  ├─ ui/                      # 规划：Dear ImGui 面板（当前为占位接口库）
-│  └─ app/                     # urdfr：应用入口、主循环与场景状态（实施中）
+│  │  └─ kinematics/           # Transform.h：rpy、齐次变换与正向运动学
+│  ├─ io/                      # urdf_io：MeshLoader（Assimp）、ImageLoader（stb）、资源缓存
+│  ├─ render/                  # urdf_render：Window、Renderer、着色器与程序化网格
+│  ├─ scene/                   # urdf_scene：相机/光照/显示状态、地面高度计算
+│  ├─ ui/                      # urdf_ui：Dear ImGui 控制面板与文件对话框
+│  ├─ utils/                   # urdf_utils：路径转 UTF-8 等小工具
+│  └─ app/                     # urdfr：应用入口、主循环、调试模型
 ├─ third_party/
-│  └─ glad/                    # GLAD 2 生成的 3.3 Core 加载器（随仓库提交）
+│  ├─ CMakeLists.txt           # stb_image 接口目标 + GLFW FetchContent
+│  ├─ glad/                    # GLAD 2 生成的 3.3 Core 加载器（随仓库提交）
+│  └─ stb/                     # stb_image 单头文件（随仓库提交）
 ├─ test/
 │  ├─ unit/                    # 单元测试（GoogleTest / ctest）
 │  └─ integration/             # CLI 集成测试（启动 urdfc 跑样例库）
-├─ assets/samples/             # 样例库（good / bad，CLI 集成测试使用）
+├─ assets/
+│  ├─ samples/                 # 样例库（good / bad，CLI 集成测试使用）
+│  └─ models/                  # 带纹理/网格的可视化样例（验证渲染用）
 ├─ docs/                       # 任务书（本地）+ PLAN.md + 本地归档 _archive/
 └─ Agent/                      # 开发规范 / 开发约束（进版本库）
 ```
