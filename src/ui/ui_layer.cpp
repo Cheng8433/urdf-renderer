@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include <cmath>
+#include <system_error>
 #include <string>
 #include <vector>
 // NFD 的“原生”字符串在 Windows 上是 wchar_t，Linux 上是 UTF-8 char；
@@ -86,9 +87,29 @@ namespace urdf_renderer::ui
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable; // 用了 docking 分支才需要
 
-        // 默认字体只有拉丁字形；换成系统里带汉字的字体，中文才会正常显示。
+        // 默认字体只有拉丁字形；优先加载系统里带汉字的字体，中文才会正常显示。
         // 后端支持 RendererHasTextures，字形按需加载，无需 GlyphRanges。
-        IM_ASSERT(io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/msyh.ttc", 18.0f) != nullptr);
+        const char *const kCjkFontCandidates[] = {
+            "C:/Windows/Fonts/msyh.ttc",   // 微软雅黑（Windows）
+            "C:/Windows/Fonts/simhei.ttf", // 黑体
+            "/System/Library/Fonts/PingFang.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        };
+        bool fontLoaded = false;
+        for (const char *path : kCjkFontCandidates)
+        {
+            std::error_code ec;
+            if (!std::filesystem::exists(path, ec))
+                continue;
+            if (io.Fonts->AddFontFromFileTTF(path, 18.0f) != nullptr)
+            {
+                fontLoaded = true;
+                break;
+            }
+        }
+        // 找不到中文字体时退回内置字体：中文显示为方块，但不至于启动即断言退出。
+        if (!fontLoaded)
+            io.Fonts->AddFontDefault();
 
         if (!ImGui_ImplGlfw_InitForOpenGL(window_, true))
         {
