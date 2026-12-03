@@ -67,6 +67,8 @@ namespace urdf_renderer::render
             in vec3 v_normal;
             in vec2 v_uv;                     // 预留：接入纹理后用于采样
             uniform vec4  u_color;            // 材质基色（漫反射反照率）
+            uniform sampler2D u_texture;
+            uniform bool  u_has_texture;
             uniform vec3  u_view_pos;
             uniform vec3  u_light_dir;        // 光的传播方向（世界空间）
             uniform float u_light_intensity;
@@ -84,8 +86,10 @@ namespace urdf_renderer::render
 
                 float diff = max(dot(N, L), 0.0);
                 float spec = diff > 0.0 ? pow(max(dot(N, H), 0.0), u_shininess) : 0.0;
-
-                vec3 lit = u_color.rgb * (u_ambient + u_light_intensity * diff);
+                vec3 albedo = u_color.rgb;
+                if (u_has_texture)
+                    albedo = texture(u_texture, v_uv).rgb;
+                vec3 lit = albedo * (u_ambient + u_light_intensity * diff);
                 lit += vec3(1.0) * (u_specular * u_light_intensity * spec);
                 frag_color = vec4(lit, u_color.a);
             }
@@ -271,6 +275,9 @@ namespace urdf_renderer::render
         for (auto &[path, mesh] : meshCache_)
             if (mesh)
                 destroy(*mesh);
+        for (auto &[path, texture] : textureCache_)
+            if (texture && texture->id)
+                glDeleteTextures(1, &texture->id);
         if (program_)
             glDeleteProgram(program_);
         if (gridProgram_)
@@ -293,6 +300,8 @@ namespace urdf_renderer::render
         uAmbient_ = glGetUniformLocation(program_, "u_ambient");
         uSpecular_ = glGetUniformLocation(program_, "u_specular");
         uShininess_ = glGetUniformLocation(program_, "u_shininess");
+        uTexture_ = glGetUniformLocation(program_, "u_texture");
+        uHasTexture_ = glGetUniformLocation(program_, "u_has_texture");
     }
 
     void Renderer::createGridShaderProgram()
@@ -589,6 +598,46 @@ namespace urdf_renderer::render
         uploadMesh(vertices, axesMesh_);
     }
 
+    const Renderer::TextureBuffers *Renderer::createTexture(const std::filesystem::path &resolvedPath)
+    {
+        const std::string key = resolvedPath.lexically_normal().string();
+        if (const auto it = textureCache_.find(key); it != textureCache_.end())
+            return it->second.get(); // 失败时为 nullptr
+
+        const auto result = resourceLoader_->loadImage(resolvedPath);
+        if (!result.ok())
+        {
+            spdlog::warn("Texture 加载失败: {} ({})", key, result.message);
+            textureCache_.emplace(key, nullptr);
+            return nullptr;
+        }
+
+        const io::ImageData &image = **result.value;
+
+        auto buffers = std::make_unique<TextureBuffers>();
+        GLint prevUnit = 0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &prevUnit); // 记录原来的激活单元
+        glActiveTexture(GL_TEXTURE0);                // 显式用 0 号
+        glGenTextures(1, &buffers->id);
+        glBindTexture(GL_TEXTURE_2D, buffers->id);
+        // URDF 纹理按 UV 平铺，超出 [0,1] 的部分重复采样。
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        // ImageLoader 已统一为 RGBA8、原点左下，直接上传即可。
+        // 颜色贴图用 sRGB 内部格式，采样后自动转到线性空间，光照计算才正确。
+        const GLenum internalFormat = image.srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8;
+        glTexImage2D(GL_TEXTURE_2D, 0, internalFormat, image.width, image.height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(prevUnit);    
+        buffers->width = image.width;
+        buffers->height = image.height;
+
+        return textureCache_.emplace(key, std::move(buffers)).first->second.get();
+    }
     void Renderer::drawGrid(const glm::mat4 &view, const glm::mat4 &projection,
                             const glm::vec3 &camera_pos, float ground_z)
     {
@@ -664,7 +713,7 @@ namespace urdf_renderer::render
 
         // URDF 是 Z-up；相机可交互
         const scene::OrbitCamera &cam = state.camera;
-        const glm::vec3 eye = scene::orbitEye(cam); 
+        const glm::vec3 eye = scene::orbitEye(cam);
         const glm::mat4 view = glm::lookAt(
             eye,
             cam.target,
@@ -759,6 +808,23 @@ namespace urdf_renderer::render
                     glUniformMatrix3fv(uNormalMatrix_, 1, GL_FALSE, glm::value_ptr(normal_mat));
                     const glm::vec4 color(visual.material.color.rgba);
                     glUniform4fv(uColor_, 1, glm::value_ptr(color));
+
+                    // 有纹理用纹理；加载失败或没有纹理时回退到材质颜色。
+                    const TextureBuffers *texture = nullptr;
+                    if (visual.material.texture)
+                        texture = createTexture(visual.material.texture->path);
+                    glActiveTexture(GL_TEXTURE0);
+                    if (texture != nullptr)
+                    {
+                        glBindTexture(GL_TEXTURE_2D, texture->id);
+                        glUniform1i(uTexture_, 0);
+                        glUniform1i(uHasTexture_, 1);
+                    }
+                    else
+                    {
+                        glBindTexture(GL_TEXTURE_2D, 0);
+                        glUniform1i(uHasTexture_, 0);
+                    }
 
                     glBindVertexArray(mesh->vao);
                     if (mesh->indexCount > 0)

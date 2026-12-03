@@ -42,6 +42,13 @@ namespace urdf_renderer::render
             int indexCount{0};   // 索引数，>0 时用 glDrawElements
         };
 
+        struct TextureBuffers
+        {
+            unsigned int id{0};
+            int width{0};
+            int height{0};
+        };
+
         void createShaderProgram();     // 实体几何的着色器（编译 + 链接 + 取 uniform 位置）
         void createGridShaderProgram(); // 背景网格的独立着色器
         void createAxesShaderProgram(); // 世界坐标轴的无光照线段着色器
@@ -50,9 +57,11 @@ namespace urdf_renderer::render
         void createCylinderMesh();      // 单位圆柱：半径 1、高 1，轴向 Z
 
         const MeshBuffers *createMesh(const std::filesystem::path &resolvedPath);
-        
-        void createGridMesh();          // z=0 的地面 quad，实际图案由片元着色器生成
-        void createAxesMesh();          // 原点出发的 X/Y/Z 三根轴线（GL_LINES）
+
+        void createGridMesh(); // z=0 的地面 quad，实际图案由片元着色器生成
+        void createAxesMesh(); // 原点出发的 X/Y/Z 三根轴线（GL_LINES）
+
+        const TextureBuffers *createTexture(const std::filesystem::path &resolvedPath); //visual的texture材质
 
         // 顶点格式固定为 position(3) + normal(3) + uv(2)，上传后生成 VAO/VBO。
         void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
@@ -76,9 +85,9 @@ namespace urdf_renderer::render
         MeshBuffers gridMesh_;
         MeshBuffers axesMesh_;
 
-        // 文件网格：CPU 数据由 ResourceLoader 按路径缓存，这里缓存 GPU 资源。
         std::unique_ptr<io::ResourceLoader> resourceLoader_;
         std::unordered_map<std::string, std::unique_ptr<MeshBuffers>> meshCache_;
+        std::unordered_map<std::string, std::unique_ptr<TextureBuffers>> textureCache_;
 
         int uModel_{-1};
         int uView_{-1};
@@ -92,8 +101,11 @@ namespace urdf_renderer::render
         int uAmbient_{-1};
         int uSpecular_{-1};
         int uShininess_{-1};
-        
-        //地面网格线渲染需要的参数
+        // 纹理采样：uTexture_ 固定指向纹理单元 0，uHasTexture_ 决定片元着色器是否采样。
+        int uTexture_{-1};
+        int uHasTexture_{-1};
+
+        // 地面网格线渲染需要的参数
         int gModel_{-1};
         int gView_{-1};
         int gProjection_{-1};
@@ -104,7 +116,7 @@ namespace urdf_renderer::render
         int gFadeStart_{-1};
         int gFadeEnd_{-1};
 
-        //坐标轴的坐标变换矩阵和颜色属性
+        // 坐标轴的坐标变换矩阵和颜色属性
         int aModel_{-1};
         int aView_{-1};
         int aProjection_{-1};
