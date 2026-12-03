@@ -9,6 +9,7 @@
 
 #include "kinematics/Transform.h"
 #include "model/RobotModel.h"
+#include "pathUtils.h"
 
 // 后端只需要窗口句柄，不需要 GL 头；避免 GLFW 引入与项目加载器冲突的 GL 定义。
 #define GLFW_INCLUDE_NONE
@@ -44,13 +45,6 @@ namespace
     const ImVec4 kDiagWarningColor(0.95f, 0.75f, 0.30f, 1.0f);
     const ImVec4 kDiagInfoColor(0.62f, 0.66f, 0.72f, 1.0f);
     const ImVec4 kDiagOkColor(0.45f, 0.85f, 0.55f, 1.0f);
-
-    // ImGui 只认 UTF-8；Windows 的 path::string() 是本地编码，中文路径会乱码。
-    std::string pathToUtf8(const std::filesystem::path &path)
-    {
-        const std::u8string u8 = path.u8string();
-        return std::string(reinterpret_cast<const char *>(u8.data()), u8.size());
-    }
 
     bool matchesFilter(std::string_view name, std::string_view filter)
     {
@@ -232,9 +226,9 @@ namespace urdf_renderer::ui
             }
             else
             {
-                ImGui::Text("文件: %s", pathToUtf8(load.path.filename()).c_str());
+                ImGui::Text("文件: %s", utils::pathToUtf8(load.path.filename()).c_str());
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", pathToUtf8(load.path).c_str());
+                    ImGui::SetTooltip("%s", utils::pathToUtf8(load.path).c_str());
 
                 std::size_t errors = 0;
                 std::size_t warnings = 0;
