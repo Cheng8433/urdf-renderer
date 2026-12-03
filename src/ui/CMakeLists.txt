@@ -30,8 +30,7 @@ target_include_directories(imgui PUBLIC
   ${imgui_SOURCE_DIR}
   ${imgui_SOURCE_DIR}/backends)
 
-# 后端要在 GLFW 窗口的上下文里提交绘制命令；
-# glfw 目标由 src/render 定义（src/CMakeLists 先配置 render 再配置 ui）。
+# 后端要在 GLFW 窗口的上下文里提交绘制命令；glfw 目标由 third_party 提供。
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
 # 界面层：UiLayer 等实现放在 ui_layer.cpp，ImGui 及后端通过 imgui 目标传递。
