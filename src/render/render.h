@@ -67,6 +67,8 @@ namespace urdf_renderer::render
         void uploadMesh(const std::vector<float> &vertices, MeshBuffers &mesh);
         // 文件网格带索引，额外生成 EBO；顶点布局与 uploadMesh 相同。
         void uploadIndexedMesh(const io::MeshData &data, MeshBuffers &mesh);
+        // 绑定 VAO 与 VBO 后声明 8 float 顶点布局，两类上传共用。
+        void configureVertexLayout();
 
         // 网格与实体分开绘制：先铺地面，再画机器人，深度测试保证遮挡关系。
         // ground_z：地面在世界坐标中的 z 高度（跟随模型包围盒最低点）。
@@ -75,6 +77,12 @@ namespace urdf_renderer::render
 
         // 世界坐标轴：原点出发的红(X)/绿(Y)/蓝(Z) 线段。
         void drawAxes(const glm::mat4 &view, const glm::mat4 &projection);
+
+        // 实体绘制：光照 uniform 只设一次，然后按 link → visual 逐个提交。
+        void setLightingUniforms(const scene::SceneState &state, const glm::vec3 &eye);
+        void drawRobot(const core::RobotModel &model,
+                       const std::unordered_map<std::string, glm::dmat4> &world_transforms);
+        void drawVisual(const core::Visual &visual, const glm::dmat4 &T_world_link);
 
         unsigned int program_{0};
         unsigned int gridProgram_{0};
