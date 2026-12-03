@@ -1,4 +1,4 @@
-add_executable(urdfr main.cpp app.h app.cpp)
+add_executable(urdfr main.cpp app.h app.cpp debug_model.h debug_model.cpp)
 
 target_include_directories(urdfr PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
