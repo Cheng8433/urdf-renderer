@@ -3,8 +3,8 @@
 #include "render.h"
 #include "window.h"
 #include "kinematics/Transform.h"
+#include "DiagnosticLog.h"
 #include "Log.h"
-#include "diagnostic/Diagnostic.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,40 +13,6 @@
 namespace
 {
     namespace core = urdf_renderer::core;
-    spdlog::level::level_enum toLogLevel(const core::Severity &severity)
-    {
-        switch (severity)
-        {
-        case core::Severity::Info:
-            return spdlog::level::info;
-        case core::Severity::Warning:
-            return spdlog::level::warn;
-        case core::Severity::Error:
-            return spdlog::level::err;
-        }
-        return spdlog::level::info;
-    }
-    std::string_view to_string(const core::Severity &s)
-    {
-        switch (s)
-        {
-        case core::Severity::Info:
-            return "Info";
-        case core::Severity::Warning:
-            return "Warning";
-        case core::Severity::Error:
-            return "Error";
-        }
-        return "Unknown";
-    }
-    void logDiagnostics(const std::vector<core::Diagnostic> &diagnostics)
-    {
-        for (const auto &d : diagnostics)
-        {
-            spdlog::log(toLogLevel(d.severity), "severity:{},code:{},element:{},line:{},message:{}",
-                        to_string(d.severity), d.code, d.element, d.line, d.message);
-        }
-    }
 
     // 所有 visual 世界包围盒的最低点，作为地面网格高度。
     // 几何体以自身 origin 为中心，旋转后最低点各不相同，这里逐类型求精确值；

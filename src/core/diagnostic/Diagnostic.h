@@ -59,4 +59,19 @@ namespace urdf_renderer::core
         }
         return "unknown";
     }
+
+    // 面向用户的显示名（首字母大写），CLI 输出与日志共用。
+    inline const char *severityDisplayName(Severity severity)
+    {
+        switch (severity)
+        {
+        case Severity::Info:
+            return "Info";
+        case Severity::Warning:
+            return "Warning";
+        case Severity::Error:
+            return "Error";
+        }
+        return "Unknown";
+    }
 }

@@ -1,4 +1,5 @@
 #include "Log.h"
+#include "DiagnosticLog.h"
 #include "parser/UrdfParser.h"
 #include "validate/Validate.h"
 #include "model/RobotModel.h"
@@ -80,48 +81,12 @@ namespace
         return true;
     }
 
-    std::string_view to_string(const core::Severity &s)
-    {
-        switch (s)
-        {
-        case core::Severity::Info:
-            return "Info";
-        case core::Severity::Warning:
-            return "Warning";
-        case core::Severity::Error:
-            return "Error";
-        }
-        return "Unknown";
-    }
-
     void printDiagnostics(const std::vector<core::Diagnostic> &diagnostics)
     {
         for (const auto &d : diagnostics)
         {
-            std::cout << "  [" << to_string(d.severity) << "] " << d.code << " "
+            std::cout << "  [" << core::severityDisplayName(d.severity) << "] " << d.code << " "
                       << d.element << ":" << d.line << " " << d.message << "\n";
-        }
-    }
-    spdlog::level::level_enum toLogLevel(const core::Severity &severity)
-    {
-        switch (severity)
-        {
-        case core::Severity::Info:
-            return spdlog::level::info;
-        case core::Severity::Warning:
-            return spdlog::level::warn;
-        case core::Severity::Error:
-            return spdlog::level::err;
-        }
-        return spdlog::level::info;
-    }
-
-    void logDiagnostics(const std::vector<core::Diagnostic> &diagnostics)
-    {
-        for (const auto &d : diagnostics)
-        {
-            spdlog::log(toLogLevel(d.severity), "severity:{},code:{},element:{},line:{},message:{}",
-                        to_string(d.severity), d.code, d.element, d.line, d.message);
         }
     }
 
@@ -327,7 +292,7 @@ int main(int argc, char *argv[])
                 spdlog::info("urdf文件:{} 诊断未发现问题", display);
             }
             printDiagnostics(res.diagnostics);
-            logDiagnostics(res.diagnostics);
+            urdf_renderer::logDiagnostics(res.diagnostics);
         }
     }
     else if (command == "--dump-tree")
@@ -346,7 +311,7 @@ int main(int argc, char *argv[])
                 spdlog::error("urdf文件:{} 解析有问题，无法打印dump-tree", display);
                 validateFalseFlag = true;
                 printDiagnostics(res.diagnostics);
-                logDiagnostics(res.diagnostics);
+                urdf_renderer::logDiagnostics(res.diagnostics);
             }
             else
             {
