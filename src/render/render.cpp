@@ -2,7 +2,7 @@
 #include "PrimitiveMeshes.h"
 #include "ShaderSources.h"
 #include "kinematics/Transform.h"
-#include "ResourceLoader.h"
+#include "ResourceManager.h"
 #include "Log.h"
 // GLAD 必须先于 GLFW，并禁用 GLFW 自带 GL 头，避免与加载器冲突。
 #define GLFW_INCLUDE_NONE
@@ -70,8 +70,8 @@ namespace urdf_renderer::render
         }
     }
 
-    Renderer::Renderer()
-        : resourceLoader_(std::make_unique<io::ResourceLoader>())
+    Renderer::Renderer(io::ResourceManager &resources)
+        : resources_(resources)
     {
         // 上下文由 Window 先创建，App 的成员顺序保证了这里可以安全调用 GL。
         glClearColor(kClearColor[0], kClearColor[1], kClearColor[2], kClearColor[3]);
@@ -244,7 +244,7 @@ namespace urdf_renderer::render
         if (const auto it = meshCache_.find(key); it != meshCache_.end())
             return it->second.get(); // 失败时为 nullptr
 
-        const auto result = resourceLoader_->loadMesh(resolvedPath);
+        const auto result = resources_.loadMesh(resolvedPath);
         if (!result.ok())
         {
             spdlog::warn("mesh 加载失败: {} ({})", key, result.message);
@@ -273,7 +273,7 @@ namespace urdf_renderer::render
         if (const auto it = textureCache_.find(key); it != textureCache_.end())
             return it->second.get(); // 失败时为 nullptr
 
-        const auto result = resourceLoader_->loadImage(resolvedPath);
+        const auto result = resources_.loadImage(resolvedPath);
         if (!result.ok())
         {
             spdlog::warn("Texture 加载失败: {} ({})", key, result.message);

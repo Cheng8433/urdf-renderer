@@ -14,7 +14,7 @@
 // 只在实现里用：头文件不暴露 io 的类型，避免 render 的消费者被迫依赖 urdf_io。
 namespace urdf_renderer::io
 {
-    class ResourceLoader;
+    class ResourceManager;
     struct MeshData;
 }
 
@@ -23,7 +23,8 @@ namespace urdf_renderer::render
     class Renderer
     {
     public:
-        Renderer();
+        // 资源由 App 持有并注入；Renderer 只借用，不负责加载器的生命周期。
+        explicit Renderer(io::ResourceManager &resources);
         ~Renderer();
 
         // world_transforms：link 名 → T_world(link)，由 core::kinematics 算好，Renderer 只消费。
@@ -93,7 +94,7 @@ namespace urdf_renderer::render
         MeshBuffers gridMesh_;
         MeshBuffers axesMesh_;
 
-        std::unique_ptr<io::ResourceLoader> resourceLoader_;
+        io::ResourceManager &resources_;
         std::unordered_map<std::string, std::unique_ptr<MeshBuffers>> meshCache_;
         std::unordered_map<std::string, std::unique_ptr<TextureBuffers>> textureCache_;
 

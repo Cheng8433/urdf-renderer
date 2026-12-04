@@ -18,6 +18,7 @@ namespace urdf_renderer::app
 {
 
     App::App()
+        : renderer_(resources_)
     {
         model_ = makeDebugModel();
         state_.groundZ = static_cast<float>(scene::computeGroundZ(

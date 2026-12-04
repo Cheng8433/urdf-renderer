@@ -2,6 +2,7 @@
 
 #include "model/RobotModel.h"
 #include "parser/UrdfParser.h"
+#include "ResourceManager.h"
 #include "scene_state.h"
 #include "ui_layer.h"
 #include "render.h"
@@ -18,9 +19,11 @@ namespace urdf_renderer::app
         int run();
 
     private:
-        // 顺序即生命周期：窗口先构造、最后析构，UI 不能比它活得久。
+        // 顺序即生命周期：窗口先构造、最后析构；资源管理器先于渲染器，
+        // 保证渲染器借用的引用始终有效，UI 也不能比窗口活得久。
         void loadModel(const std::filesystem::path &path);
         render::Window window_{1280, 720, "urdfr"};
+        io::ResourceManager resources_; // App 持有 IO 总接口，Renderer 只借用
         render::Renderer renderer_;
         core::RobotModel model_; // 当前显示的模型：只在解析成功时替换
         core::UrdfParser parser_;

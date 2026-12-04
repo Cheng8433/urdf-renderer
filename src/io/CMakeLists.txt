@@ -32,7 +32,7 @@ add_library(urdf_io STATIC
   IoTypes.h
   MeshLoader.h MeshLoader.cpp
   ImageLoader.h ImageLoader.cpp
-  ResourceLoader.h ResourceLoader.cpp)
+  ResourceManager.h ResourceManager.cpp)
 
 target_include_directories(urdf_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
