@@ -100,6 +100,17 @@ namespace urdf_renderer::render
         }
     }
 
+    bool Window::screenshotRequested()
+    {
+        if (window_ == nullptr)
+            return false;
+
+        const bool down = glfwGetKey(window_, GLFW_KEY_F12) == GLFW_PRESS;
+        const bool edge = down && !screenshotKeyWasDown_;
+        screenshotKeyWasDown_ = down;
+        return edge;
+    }
+
     void Window::framebufferSize(int &width, int &height) const
     {
         if (window_ == nullptr)

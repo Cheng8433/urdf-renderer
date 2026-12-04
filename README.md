@@ -58,7 +58,7 @@ urdf-renderer/
 ├─ third_party/
 │  ├─ CMakeLists.txt           # stb_image 接口目标 + GLFW FetchContent
 │  ├─ glad/                    # GLAD 2 生成的 3.3 Core 加载器（随仓库提交）
-│  └─ stb/                     # stb_image 单头文件（随仓库提交）
+│  └─ stb/                     # stb_image / stb_image_write 单头文件（随仓库提交）
 ├─ test/
 │  ├─ unit/                    # 单元测试（GoogleTest / ctest）
 │  └─ integration/             # CLI 集成测试（启动 urdfc 跑样例库）

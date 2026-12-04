@@ -402,6 +402,30 @@ namespace urdf_renderer::render
         glUseProgram(0);
     }
 
+    std::vector<std::uint8_t> Renderer::captureBackbuffer(int width, int height) const
+    {
+        if (width <= 0 || height <= 0)
+            return {};
+
+        // 默认帧缓冲是双缓冲：draw() 之后、swapBuffers() 之前，后缓冲里正是本帧画面。
+        glReadBuffer(GL_BACK);
+        // 行紧密排列，避免默认 4 字节对齐在特殊宽度下插入 padding。
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) *
+                                         static_cast<std::size_t>(height) * 4);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+
+        glPixelStorei(GL_PACK_ALIGNMENT, 4); //恢复默认设置
+        
+        if (const GLenum error = glGetError(); error != GL_NO_ERROR)
+        {
+            spdlog::warn("captureBackbuffer 读取像素失败: GL error 0x{:x}", error);
+            return {};
+        }
+        return pixels;
+    }
+
     // 世界空间 Blinn-Phong：由方位角/仰角换算光的传播方向（指向被照物体）。
     void Renderer::setLightingUniforms(const scene::SceneState &state, const glm::vec3 &eye)
     {

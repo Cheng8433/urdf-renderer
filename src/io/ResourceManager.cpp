@@ -1,4 +1,5 @@
 #include "ResourceManager.h"
+#include "ImageWriter.h"
 
 namespace urdf_renderer::io
 {
@@ -20,6 +21,12 @@ namespace urdf_renderer::io
     std::shared_ptr<const ImageData> ResourceManager::findImage(const std::filesystem::path &resolvedPath) const
     {
         return imageLoader_.find(resolvedPath);
+    }
+
+    bool ResourceManager::saveImage(const std::filesystem::path &path, int width, int height,
+                                    const std::uint8_t *rgba, std::string *error) const
+    {
+        return savePng(path, width, height, rgba, error);
     }
 
     void ResourceManager::clear()

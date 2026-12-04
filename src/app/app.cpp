@@ -9,10 +9,30 @@
 #include "Log.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <string>
+#include <system_error>
+#include <vector>
 
 namespace
 {
     namespace core = urdf_renderer::core;
+
+    // 在 screenshots/ 下取第一个未被占用的文件名，避免覆盖已有截图。
+    std::filesystem::path nextScreenshotPath()
+    {
+        const std::filesystem::path dir = "screenshots";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        for (int i = 0;; ++i)
+        {
+            const std::string name =
+                i == 0 ? "screenshot.png" : "screenshot_" + std::to_string(i) + ".png";
+            const std::filesystem::path candidate = dir / name;
+            if (!std::filesystem::exists(candidate, ec))
+                return candidate;
+        }
+    }
 }
 namespace urdf_renderer::app
 {
@@ -73,6 +93,29 @@ namespace urdf_renderer::app
                      model_.name, model_.links.size(), model_.joints.size(), boxVisuals,
                      sphereVisuals, cylinderVisuals, meshVisuals);
     }
+    bool App::saveScreenshot(const std::filesystem::path &path)
+    {
+        int width = 0;
+        int height = 0;
+        window_.framebufferSize(width, height);
+
+        const std::vector<std::uint8_t> pixels = renderer_.captureBackbuffer(width, height);
+        if (pixels.empty())
+        {
+            spdlog::warn("截图失败：帧缓冲读取为空（{}x{}）", width, height);
+            return false;
+        }
+
+        std::string error;
+        if (!resources_.saveImage(path, width, height, pixels.data(), &error))
+        {
+            spdlog::error("截图保存失败: {}", error);
+            return false;
+        }
+        spdlog::info("截图已保存: {} ({}x{})", path.string(), width, height);
+        return true;
+    }
+
     int App::run()
     {
         while (!window_.shouldClose())
@@ -96,6 +139,11 @@ namespace urdf_renderer::app
             uiLayer_.beginFrame();                 // ImGui 开始收集控件
             uiLayer_.updateCameraInput(state_);    // 先处理拖拽，本帧就用新视角
             renderer_.draw(model_, state_, world); // 先画 3D 场景（清屏、投影、着色）
+
+            // 截图必须在 UI 绘制之前：此刻后缓冲里只有 3D 场景，不含 ImGui 面板。
+            if (window_.screenshotRequested())
+                saveScreenshot(nextScreenshotPath());
+
             uiLayer_.draw(model_, state_, lastLoad_); // 构建面板，修改 state_
             uiLayer_.endFrame();
             window_.swapBuffers(); // 最后呈现

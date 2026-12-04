@@ -25,11 +25,14 @@ namespace urdf_renderer::render
         void pollEvents();
         void swapBuffers();
 
+        bool screenshotRequested();
+
         // 返回帧缓冲尺寸（像素），高 DPI 下可能与窗口逻辑尺寸不同。
         void framebufferSize(int &width, int &height) const;
         GLFWwindow *handle() const;
 
     private:
         GLFWwindow *window_{nullptr};
+        bool screenshotKeyWasDown_{false};
     };
 }

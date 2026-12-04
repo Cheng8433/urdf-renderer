@@ -19,6 +19,9 @@
 # Dear ImGui 运行时保存的窗口布局
 /imgui.ini
 
+# F12 截图输出目录
+/screenshots/
+
 # FetchContent 依赖源码缓存（首次配置自动下载）
 /.deps/
 

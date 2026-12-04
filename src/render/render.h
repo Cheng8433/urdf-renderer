@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -31,6 +32,10 @@ namespace urdf_renderer::render
         void draw(const core::RobotModel &model,
                   const scene::SceneState &state,
                   const std::unordered_map<std::string, glm::dmat4> &world_transforms);
+
+        // 在 swapBuffers() 之前调用：读取当前帧缓冲（后缓冲）的 RGBA8 像素，原点左下。
+        // width/height 应与当前视口一致；读取失败返回空 vector。
+        std::vector<std::uint8_t> captureBackbuffer(int width, int height) const;
 
     private:
         // 一组网格的 GPU 资源；Box / Sphere / Cylinder 各持有一份单位尺寸网格。
