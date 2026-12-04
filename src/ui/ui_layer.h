@@ -31,6 +31,14 @@ namespace urdf_renderer::ui
         std::vector<core::Diagnostic> diagnostics;
     };
 
+    // 一次截图尝试的结果：App 落盘后回填，UI 用弹窗展示，避免“点了没反应”。
+    struct ScreenshotReport
+    {
+        bool ok = false;
+        std::filesystem::path path; // 目标路径（成功失败都有）
+        std::string error;          // 失败原因，成功时为空
+    };
+
     // Dear ImGui 界面层：负责上下文与 GLFW/OpenGL3 后端的生命周期，
     // 以及每帧的控件构建与提交；只处理 2D 控件，不绘制 3D 场景。
     class UiLayer
@@ -57,6 +65,12 @@ namespace urdf_renderer::ui
         // 用户在界面里请求退出；由 App 消费并决定如何执行（走 Window 的统一关闭路径）。
         bool takeCloseRequest();
 
+        // 用户点击“截图”按钮；与 F12 一样由 App 在下一帧渲染后统一落盘。
+        bool takeScreenshotRequest();
+
+        // App 落盘后调用；下一帧 draw 时以模态弹窗展示结果。
+        void reportScreenshot(ScreenshotReport report);
+
         // 把鼠标拖拽/滚轮写进 state.camera。
         void updateCameraInput(scene::SceneState &state);
 
@@ -68,5 +82,8 @@ namespace urdf_renderer::ui
         ImGuiContext *context_{nullptr};     // 拥有：CreateContext 创建，DestroyContext 释放
         std::optional<std::filesystem::path> pendingUrdf_;
         bool closeRequested_{false};         // UI 只记录意图，不直接操作窗口
+        bool screenshotRequested_{false};
+        std::optional<ScreenshotReport> screenshotReport_; // 待展示的截图结果
+        bool screenshotPopupPending_{false};               // 需要 OpenPopup 一次
     };
 }

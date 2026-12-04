@@ -103,6 +103,7 @@ namespace urdf_renderer::app
         if (pixels.empty())
         {
             spdlog::warn("截图失败：帧缓冲读取为空（{}x{}）", width, height);
+            uiLayer_.reportScreenshot({false, path, "帧缓冲读取为空，无法取得像素"});
             return false;
         }
 
@@ -110,9 +111,11 @@ namespace urdf_renderer::app
         if (!resources_.saveImage(path, width, height, pixels.data(), &error))
         {
             spdlog::error("截图保存失败: {}", error);
+            uiLayer_.reportScreenshot({false, path, std::move(error)});
             return false;
         }
         spdlog::info("截图已保存: {} ({}x{})", path.string(), width, height);
+        uiLayer_.reportScreenshot({true, path, {}});
         return true;
     }
 
@@ -141,7 +144,9 @@ namespace urdf_renderer::app
             renderer_.draw(model_, state_, world); // 先画 3D 场景（清屏、投影、着色）
 
             // 截图必须在 UI 绘制之前：此刻后缓冲里只有 3D 场景，不含 ImGui 面板。
-            if (window_.screenshotRequested())
+            const bool shotKey = window_.screenshotRequested();
+            const bool shotUi = uiLayer_.takeScreenshotRequest();
+            if (shotKey || shotUi)
                 saveScreenshot(nextScreenshotPath());
 
             uiLayer_.draw(model_, state_, lastLoad_); // 构建面板，修改 state_

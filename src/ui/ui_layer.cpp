@@ -159,6 +159,19 @@ namespace urdf_renderer::ui
         return requested;
     }
 
+    bool UiLayer::takeScreenshotRequest()
+    {
+        const bool requested = screenshotRequested_;
+        screenshotRequested_ = false;
+        return requested;
+    }
+
+    void UiLayer::reportScreenshot(ScreenshotReport report)
+    {
+        screenshotReport_ = std::move(report);
+        screenshotPopupPending_ = true; // 下一帧 draw 时 OpenPopup 一次
+    }
+
     void UiLayer::updateCameraInput(scene::SceneState &state)
     {
         ImGuiIO &io = ImGui::GetIO();
@@ -217,6 +230,14 @@ namespace urdf_renderer::ui
             closeRequested_ = true;
         }
 
+        // 截图只截 3D 画面（不含 ImGui 面板），因此请求延后到下一帧渲染后执行。
+        if (ImGui::Button("截图 (PNG)"))
+        {
+            screenshotRequested_ = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("快捷键 F12");
+
         ImGui::Separator();
         if (ImGui::CollapsingHeader("解析诊断", ImGuiTreeNodeFlags_DefaultOpen))
         {
@@ -265,7 +286,7 @@ namespace urdf_renderer::ui
                                                   ? kDiagWarningColor
                                                   : kDiagInfoColor;
                         const std::string line = d.line > 0 ? std::to_string(d.line) : "?";
-                        ImGui::TextColored(color,"行 %s · [%s] %s（%s）", line.c_str(),
+                        ImGui::TextColored(color, "行 %s · [%s] %s（%s）", line.c_str(),
                                            d.element.empty() ? "-" : d.element.c_str(),
                                            d.message.c_str(), d.code.c_str());
                     }
@@ -360,6 +381,38 @@ namespace urdf_renderer::ui
         ImGui::Checkbox("显示坐标轴", &state.showAxes);
 
         ImGui::End();
+
+        // 截图结果弹窗：App 落盘后已回填结果，这里只负责展示与关闭。
+        if (screenshotPopupPending_)
+        {
+            ImGui::OpenPopup("截图结果");
+            screenshotPopupPending_ = false;
+            // 首次出现时居中，避免贴在左上角。
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing,
+                                    ImVec2(0.5f, 0.5f));
+        }
+        if (ImGui::BeginPopupModal("截图结果", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            if (screenshotReport_ && screenshotReport_->ok)
+            {
+                ImGui::TextColored(kDiagOkColor, "截图已保存");
+                ImGui::TextWrapped("%s", utils::pathToUtf8(screenshotReport_->path).c_str());
+            }
+            else
+            {
+                ImGui::TextColored(kDiagErrorColor, "截图失败");
+                if (screenshotReport_)
+                    ImGui::TextWrapped("%s", screenshotReport_->error.c_str());
+            }
+
+            ImGui::Spacing();
+            if (ImGui::Button("好", ImVec2(120.0f, 0.0f)))
+            {
+                screenshotReport_.reset();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
 
         // 面板画完后再贴轴名：背景列表在所有 ImGui 窗口之下，不会盖住控件。
         if (state.showAxes)
