@@ -1,6 +1,6 @@
 # URDF 模型测试库
 
-用于 `urdfc` 校验与 `urdfr` 渲染回归的公开样例模型。全部模型来自开源项目，
+用于 `urdfc` 校验与 `urdfr` 渲染验证的公开样例模型。全部模型来自开源项目，
 许可证与来源见下文；除标注的路径适配外，模型内容保持原样。
 
 ## 目录
@@ -33,8 +33,9 @@ assets/models/
 | `kuka_iiwa/model.urdf` | 8 link / 7 joint | 16 个 mesh | 工业机械臂、OBJ/STL 路径解析 |
 | `husky/husky.urdf` | 11 link / 14 joint | 图元 + 9 个 mesh | 移动平台、多分支、碰撞几何 |
 
-当前渲染器只绘制 box / sphere / cylinder，`<mesh>` 只做解析与路径校验；
-纯图元模型（`01`~`04`、`r2d2`、`TwoJointRobot`）可直接在 `urdfr` 中显示。
+当前渲染器绘制 box / sphere / cylinder，以及 `<mesh>`（STL/OBJ/DAE，经 Assimp 加载），
+`visual` 有贴图时采样贴图、否则使用材质颜色；所有模型均可在 `urdfr` 中直接打开。
+`urdf_tutorial` 的 `01`~`06` 附有上游官方截图作为外观参照，见 `assets/reference/`。
 
 ## 本地适配
 

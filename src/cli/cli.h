@@ -24,7 +24,7 @@ namespace urdf_renderer::cli
         Options options;
         bool showHelp{false};
         bool showVersion{false};
-        bool usageError{false}; // 解析失败时已向 stdout 打印原因
+        bool usageError{false}; 
     };
 
     // 解析 argv；不执行任何文件读取。

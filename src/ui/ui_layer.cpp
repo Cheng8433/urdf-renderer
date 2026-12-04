@@ -79,7 +79,7 @@ namespace urdf_renderer::ui
 
         ImGuiIO &io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable; // 用了 docking 分支才需要
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
         // 默认字体只有拉丁字形；优先加载系统里带汉字的字体，中文才会正常显示。
         // 后端支持 RendererHasTextures，字形按需加载，无需 GlyphRanges。

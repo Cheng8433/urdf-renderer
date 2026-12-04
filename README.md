@@ -64,7 +64,8 @@ urdf-renderer/
 │  └─ integration/             # CLI 集成测试（启动 urdfc 跑样例库）
 ├─ assets/
 │  ├─ samples/                 # 样例库（good / bad，CLI 集成测试使用）
-│  └─ models/                  # 带纹理/网格的可视化样例（验证渲染用）
+│  ├─ models/                  # 带纹理/网格的可视化样例（验证渲染用）
+│  └─ reference/               # 上游官方截图，作为渲染外观参照
 ├─ docs/                       # 任务书（本地）+ PLAN.md + 本地归档 _archive/
 └─ Agent/                      # 开发规范 / 开发约束（进版本库）
 ```

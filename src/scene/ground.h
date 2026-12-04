@@ -14,8 +14,6 @@
 namespace urdf_renderer::scene
 {
     // 所有 visual 世界包围盒的最低点，作为地面网格高度。
-    // 几何体以自身 origin 为中心，旋转后最低点各不相同，这里逐类型求精确值；
-    // <mesh> 的尺寸要解析模型文件才知道，这一层拿不到 MeshData，暂不参与包围盒。
     // 无 visual 时返回 0。
     inline double computeGroundZ(const core::RobotModel &model,
                                  const std::unordered_map<std::string, glm::dmat4> &world)

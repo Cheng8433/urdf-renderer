@@ -335,7 +335,7 @@ namespace urdf_renderer::render
         glBindVertexArray(0);
 
         glDisable(GL_POLYGON_OFFSET_FILL);
-        glUseProgram(program_); // 交还给实体绘制
+        glUseProgram(program_);
     }
 
     void Renderer::drawAxes(const glm::mat4 &view, const glm::mat4 &projection)
@@ -385,7 +385,6 @@ namespace urdf_renderer::render
         const glm::mat4 view = scene::viewMatrix(state.camera);
         const glm::mat4 projection = scene::projectionMatrix(aspect);
 
-        // 先铺地面网格与坐标轴（各自切换着色器后会切回），再画机器人。
         if (state.showGrid)
             drawGrid(view, projection, eye, state.groundZ);
         if (state.showAxes)
@@ -450,7 +449,7 @@ namespace urdf_renderer::render
         {
             const auto &box = std::get<core::BoxGeometry>(visual.geometry.shape);
             mesh = &boxMesh_;
-            scale = glm::vec3(box.size); // 单位立方体按三边尺寸缩放
+            scale = glm::vec3(box.size);
             break;
         }
         case core::Geomtype::Sphere:
@@ -474,7 +473,7 @@ namespace urdf_renderer::render
             const auto &mesh_geom = std::get<core::MeshGeometry>(visual.geometry.shape);
             mesh = createMesh(mesh_geom.resolved);
             if (mesh == nullptr)
-                return; // 文件缺失或解析失败：跳过该 visual
+                return;
             scale = glm::vec3(mesh_geom.scale);
             break;
         }
